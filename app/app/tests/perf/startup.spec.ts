@@ -26,12 +26,11 @@
  *   - Electron binary missing (node_modules/.bin/electron)
  */
 
-import { test, expect } from '@playwright/test';
+import { _electron as electron, expect, test } from '@playwright/test';
 import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
 import { execSync } from 'node:child_process';
-import { _electron as electron } from '@playwright/test';
 import type { ElectronApplication, Page } from '@playwright/test';
 
 // ---------------------------------------------------------------------------
@@ -103,6 +102,28 @@ interface MemorySnapshot {
   comm: string;
 }
 
+interface PerfStats {
+  mean: number;
+  min: number;
+  max: number;
+  p95: number;
+  n: number;
+}
+
+interface PerfResults {
+  firstWindowStats: PerfStats;
+  domReadyStats: PerfStats;
+  networkIdleStats: PerfStats;
+  windowToIdleStats: PerfStats;
+  allSamples: LaunchSample[];
+  warmSamples: LaunchSample[];
+}
+
+const perfGlobal = globalThis as typeof globalThis & {
+  __perfMemTotalMB?: number;
+  __perfResults?: PerfResults;
+};
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -126,21 +147,6 @@ async function waitForShellWindow(
     await new Promise((r) => setTimeout(r, 100));
   }
   return null;
-}
-
-/** Get all Electron child PIDs from a known Electron main PID via ps */
-async function getElectronPids(mainPid: number): Promise<number[]> {
-  try {
-    const out = execSync(
-      `ps -o pid,ppid -ax | awk '$2 == ${mainPid} || $1 == ${mainPid} {print $1}'`,
-      { timeout: 5000, encoding: 'utf-8' },
-    );
-    return out.trim().split('\n')
-      .map((s) => parseInt(s.trim(), 10))
-      .filter((n) => Number.isFinite(n) && n > 0);
-  } catch {
-    return [mainPid];
-  }
 }
 
 /** Snapshot RSS for a list of PIDs via ps -o pid,rss,comm */
@@ -260,7 +266,7 @@ async function measureOneLaunch(runIdx: number): Promise<{ sample: LaunchSample;
 
   // T1 — first window event (fired by electronApp after launch resolves)
   // electronApp.firstWindow() resolves when the first BrowserWindow is created
-  let t1 = Date.now(); // approximate — measured right after launch() resolves
+  let t1: number;
 
   // Wait for the shell window specifically
   const shellPage = await waitForShellWindow(electronApp, 20_000);
@@ -390,11 +396,11 @@ test.describe('Startup performance', () => {
       console.log('============================================================\n');
 
       // Store for assertions
-      (global as any).__perfMemTotalMB = totalRssMB;
+      perfGlobal.__perfMemTotalMB = totalRssMB;
     }
 
     // Store stats on global for assertion test
-    (global as any).__perfResults = {
+    perfGlobal.__perfResults = {
       firstWindowStats,
       domReadyStats,
       networkIdleStats,
@@ -412,7 +418,7 @@ test.describe('Startup performance', () => {
       return;
     }
 
-    const results = (global as any).__perfResults;
+    const results = perfGlobal.__perfResults;
     if (!results) {
       test.skip(true, 'Measurement run did not complete — check previous test output');
       return;
@@ -438,7 +444,7 @@ test.describe('Startup performance', () => {
       return;
     }
 
-    const totalMB = (global as any).__perfMemTotalMB;
+    const totalMB = perfGlobal.__perfMemTotalMB;
     if (totalMB === undefined) {
       test.skip(true, 'Memory snapshot not collected — ps may have failed');
       return;

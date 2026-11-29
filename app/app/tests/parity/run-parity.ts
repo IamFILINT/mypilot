@@ -197,8 +197,8 @@ async function runParity(opts: {
       baseline[url] = Array.isArray(errors) ? (errors as ConsoleError[]) : [];
     }
     baselineSource = Object.values(baseline).some((v) => v.length > 0) ? 'real' : 'stub';
-    console.log(`${LOG_PREFIX} Loaded baseline (source=${baselineSource})`);
   }
+  console.log(`${LOG_PREFIX} Baseline source: ${baselineSource}`);
 
   // Run parity checks
   const results: SiteParityResult[] = [];
