@@ -2,13 +2,13 @@
 
 **Generated:** 2026-11-29 (branding + CI/release/hardening sweep)
 **Branch:** `fix/branding-ci-hardening`
-**CI:** run `46279047418` — all 7 jobs green
+**CI:** run `46280479149` — all 7 jobs green
 
 ---
 
 ## Test Suite Results
 
-Verified on GitHub Actions (x64) in run `46279047418`, with all 7 jobs green.
+Verified on GitHub Actions (x64) in run `46280479149`, with all 7 jobs green.
 Reproduced locally on Android/arm64 where noted.
 
 | Suite | Runner | Result | Count | Notes |
