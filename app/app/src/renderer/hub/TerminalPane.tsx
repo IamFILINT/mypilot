@@ -141,6 +141,7 @@ export function TerminalPane({ sessionId, engine, isActive }: TerminalPaneProps)
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
+    const spinState = spin.current;
 
     // Halation effect: dark text on light reads as visually thinner than
     // the same weight inverted on dark. Bump the regular weight when the
@@ -341,7 +342,7 @@ export function TerminalPane({ sessionId, engine, isActive }: TerminalPaneProps)
     return () => {
       disposed = true;
       if (raf) cancelAnimationFrame(raf);
-      const s = spin.current;
+      const s = spinState;
       if (s.timer != null) window.clearInterval(s.timer);
       if (s.idleTimer != null) window.clearInterval(s.idleTimer);
       s.timer = null;

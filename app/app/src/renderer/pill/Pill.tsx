@@ -197,17 +197,6 @@ function formatElapsed(createdAt: number): string {
   return `${days}d`;
 }
 
-function statusDot(status: string): string {
-  switch (status) {
-    case 'running': return 'cmdbar__dot--running';
-    case 'stuck': return 'cmdbar__dot--stuck';
-    case 'paused': return 'cmdbar__dot--paused';
-    case 'idle': return 'cmdbar__dot--idle';
-    case 'draft': return 'cmdbar__dot--draft';
-    default: return 'cmdbar__dot--stopped';
-  }
-}
-
 function statusLabel(status: string): string {
   switch (status) {
     case 'running': return 'running';

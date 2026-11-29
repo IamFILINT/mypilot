@@ -329,7 +329,6 @@ export function OnboardingApp() {
   const [showKey, setShowKey] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ success: boolean; error?: string } | null>(null);
-const [, setSaving] = useState(false);
 
   // Per-provider API key fallback — expanded via the "Use X API key instead"
   // links beneath each provider's card cluster. Each feeds a separate keychain
@@ -340,7 +339,6 @@ const [, setSaving] = useState(false);
   const [showOpenaiKey, setShowOpenaiKey] = useState(false);
   const [openaiTesting, setOpenaiTesting] = useState(false);
   const [openaiTestResult, setOpenaiTestResult] = useState<{ success: boolean; error?: string } | null>(null);
-const [, setOpenaiSaving] = useState(false);
 
   const [claudeCode, setClaudeCode] = useState<{
     available: boolean;
@@ -350,7 +348,6 @@ const [, setOpenaiSaving] = useState(false);
     subscriptionType?: string | null;
     error?: string | null;
   } | null>(null);
-  const [usingClaudeCode, setUsingClaudeCode] = useState(false);
   const [waitingForLogin, setWaitingForLogin] = useState(false);
 
   const [codex, setCodex] = useState<{
@@ -360,7 +357,6 @@ const [, setOpenaiSaving] = useState(false);
     version: string | null;
     error?: string | null;
   } | null>(null);
-  const [usingCodex, setUsingCodex] = useState(false);
   const [waitingForCodexLogin, setWaitingForCodexLogin] = useState(false);
   // Device-auth flow state: the URL the user visits + the one-time code they
   // paste. Populated by handleStartCodexLogin and cleared once auth completes.
@@ -1037,7 +1033,7 @@ const [, setOpenaiSaving] = useState(false);
 
             {/* Not authed → one card with two interior options: subscription or API key.
                 Switching once configured happens in Settings. */}
-            {claudeCode && !claudeCodeReady && !usingClaudeCode && (
+            {claudeCode && !claudeCodeReady && (
               <div className="provider-card">
                 {claudeCode.installed && (
                   <div className="provider-card__tabs" role="tablist">
@@ -1158,7 +1154,7 @@ const [, setOpenaiSaving] = useState(false);
             )}
 
             {/* Codex not authed → same merged card pattern as Claude. */}
-            {codex && !codexReady && !usingCodex && (
+            {codex && !codexReady && (
               <div className="provider-card">
                 {codex.installed && (
                   <div className="provider-card__tabs" role="tablist">

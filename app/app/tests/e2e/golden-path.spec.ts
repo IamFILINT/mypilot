@@ -27,11 +27,10 @@
  * ---------------------------------------------------------------------------
  */
 
-import { test, expect } from '@playwright/test';
+import { _electron as electron, expect, test } from '@playwright/test';
 import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
-import { _electron as electron } from '@playwright/test';
 import type { ElectronApplication, Page } from '@playwright/test';
 
 // ---------------------------------------------------------------------------
