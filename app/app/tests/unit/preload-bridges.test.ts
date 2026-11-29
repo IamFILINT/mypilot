@@ -22,6 +22,7 @@ await import('../../src/preload/pill');
 await import('../../src/preload/popup');
 await import('../../src/preload/logs');
 await import('../../src/preload/onboarding');
+await import('../../src/preload/takeoverOverlay');
 
 const exposedByKey = new Map<string, Record<string, unknown>>();
 for (const [key, value] of mockExposeInMainWorld.mock.calls as Array<[string, Record<string, unknown>]>) {
@@ -40,7 +41,7 @@ beforeEach(() => {
 
 describe('preload bridge registry', () => {
   it('every bridge exposes its own namespaced key', () => {
-    for (const key of ['pillAPI', 'popupHostAPI', 'logsAPI', 'onboardingAPI']) {
+    for (const key of ['pillAPI', 'popupHostAPI', 'logsAPI', 'onboardingAPI', 'takeoverOverlay']) {
       expect(exposedByKey.has(key), `missing ${key}`).toBe(true);
     }
   });
@@ -149,5 +150,41 @@ describe('onboarding bridge', () => {
     const keys = keysFor('onboardingAPI');
     expect(keys.length).toBeGreaterThan(0);
     expect(keys).toContain('openExternal');
+  });
+});
+
+describe('takeover overlay bridge', () => {
+  type OverlayApi = {
+    onMode: (listener: (mode: string) => void) => () => void;
+    stop: (sessionId: string) => Promise<unknown>;
+  };
+
+  const api = (): OverlayApi => exposedByKey.get('takeoverOverlay') as OverlayApi;
+
+  it('exposes only mode subscription and stop', () => {
+    expect(keysFor('takeoverOverlay')).toEqual(['onMode', 'stop']);
+  });
+
+  it('filters invalid modes and returns an unsubscribe function', () => {
+    const listener = vi.fn();
+    const off = api().onMode(listener);
+    const handler = mockIpcRenderer.on.mock.calls.find(([channel]) => channel === 'takeover:mode')?.[1] as
+      | ((event: unknown, mode: unknown) => void)
+      | undefined;
+    expect(handler).toBeTypeOf('function');
+
+    handler?.({}, 'unexpected');
+    expect(listener).not.toHaveBeenCalled();
+
+    handler?.({}, 'active');
+    expect(listener).toHaveBeenCalledWith('active');
+
+    off();
+    expect(mockIpcRenderer.removeListener).toHaveBeenCalledWith('takeover:mode', handler);
+  });
+
+  it('stops a session over IPC', () => {
+    api().stop('session-1');
+    expect(mockIpcRenderer.invoke).toHaveBeenCalledWith('takeover:stop', 'session-1');
   });
 });
