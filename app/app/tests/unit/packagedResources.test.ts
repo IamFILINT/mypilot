@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import forgeConfig from '../../forge.config';
@@ -95,5 +96,56 @@ describe.skipIf(!hasBrowserUse)('packaged python resources', () => {
     }
     // The dev trees are ~297 MB (235 MB venv + 11 MB profiles + 39 MB .git).
     expect(bytes).toBeLessThan(32 * 1024 * 1024);
+  });
+});
+
+describe('browser-use dependency pruning', () => {
+  it('prunes direct Google deps and the upstream Google extra', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mypilot-prune-'));
+    try {
+      const sidecar = path.join(root, 'sidecar');
+      const fork = path.join(root, 'browser-use');
+      const output = path.join(root, 'stage');
+      fs.mkdirSync(path.join(sidecar, 'src', 'bu_sidecar'), { recursive: true });
+      fs.mkdirSync(path.join(fork, 'browser_use'), { recursive: true });
+      fs.writeFileSync(
+        path.join(sidecar, 'pyproject.toml'),
+        '[tool.uv.sources]\nbrowser-use = { path = "../../browser-use", editable = true }\n',
+      );
+      fs.writeFileSync(path.join(sidecar, 'src', 'bu_sidecar', '__init__.py'), '');
+      fs.writeFileSync(path.join(fork, 'README.md'), 'fixture');
+      fs.writeFileSync(path.join(fork, 'browser_use', '__init__.py'), '');
+      fs.writeFileSync(
+        path.join(fork, 'pyproject.toml'),
+        [
+          '[project]',
+          'dependencies = [',
+          '  "pydantic-ai-slim[openai,anthropic,google]==2.66.0",',
+          '  "google-genai==2.34.0",',
+          ']',
+          '',
+        ].join('\n'),
+      );
+
+      execFileSync(process.execPath, [path.join(appRoot, 'scripts/stage-sidecar-resources.mjs')], {
+        stdio: 'pipe',
+        env: {
+          ...process.env,
+          MYPILOT_SIDECAR_SRC: sidecar,
+          MYPILOT_BROWSER_USE_SRC: fork,
+          MYPILOT_STAGE_DIR: output,
+        },
+      });
+
+      const stagedFork = fs.readFileSync(path.join(output, 'browser-use', 'pyproject.toml'), 'utf8');
+      expect(stagedFork).toContain('pydantic-ai-slim[openai,anthropic]');
+      expect(stagedFork).not.toContain('google-genai');
+      expect(stagedFork).not.toContain('[google]');
+
+      const stagedSidecar = fs.readFileSync(path.join(output, 'sidecar', 'pyproject.toml'), 'utf8');
+      expect(stagedSidecar).toContain('browser-use = { path = "../browser-use" }');
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 });

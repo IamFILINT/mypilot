@@ -11,7 +11,9 @@
  * channel is still a placeholder.
  */
 
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
@@ -86,5 +88,33 @@ describe('release channel', () => {
     if (RELEASE_OWNER.startsWith('REPLACE_WITH')) {
       expect(looksConfigured).toBe(false);
     }
+  });
+});
+
+describe('release metadata resolution', () => {
+  const script = path.resolve(appRoot, '../../.github/scripts/resolve-release-metadata.mjs');
+
+  it('accepts a prerelease tag and writes delimiter-safe outputs', () => {
+    const outputPath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'mypilot-release-')), 'out');
+    execFileSync(process.execPath, [script], {
+      cwd: appRoot,
+      stdio: 'pipe',
+      env: { ...process.env, INPUT_TAG: 'v1.2.3-rc.1', GITHUB_OUTPUT: outputPath },
+    });
+    const outputs = fs.readFileSync(outputPath, 'utf8');
+    expect(outputs).toMatch(/^tag<<MYPILOT_EOF_[0-9a-f]{16}\nv1\.2\.3-rc\.1\nMYPILOT_EOF_/m);
+    expect(outputs).toContain('release_name<<');
+    expect(outputs).toContain('MyPilot v1.2.3-rc.1');
+    expect(outputs).toMatch(/prerelease<<MYPILOT_EOF_[0-9a-f]{16}\ntrue\nMYPILOT_EOF_/m);
+  });
+
+  it('rejects shell-injection-shaped tags', () => {
+    expect(() =>
+      execFileSync(process.execPath, [script], {
+        cwd: appRoot,
+        stdio: 'pipe',
+        env: { ...process.env, INPUT_TAG: 'v1.2.3; touch /tmp/pwned' },
+      }),
+    ).toThrow(/Invalid release tag/);
   });
 });
