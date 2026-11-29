@@ -150,10 +150,18 @@ interface TabState {
 }
 
 interface TabManagerState {
-  tabs: TabState[];
-  activeTabId: string | null;
+  tabs: Array<{ id: string; url: string }>;
+  activeId: string | null;
   cdpPort: number | null;
 }
+
+type TabManagerTestApi = {
+  getState(): TabManagerState;
+  createTab(url: string): void;
+  saveSession(): void;
+  flushSession(): void;
+};
+
 
 /**
  * Read tab state from the live TabManager via global.__tabManager__ which is
@@ -167,9 +175,9 @@ interface TabManagerState {
  */
 async function getTabState(electronApp: ElectronApplication): Promise<TabManagerState | null> {
   return electronApp.evaluate(() => {
-    const tm = (global as any).__tabManager__;
+    const tm = (globalThis as typeof globalThis & { __tabManager__?: TabManagerTestApi }).__tabManager__;
     if (!tm) return null;
-    return tm.getState() as TabManagerState;
+    return tm.getState();
   });
 }
 
@@ -178,7 +186,7 @@ async function getTabState(electronApp: ElectronApplication): Promise<TabManager
  */
 async function createTab(electronApp: ElectronApplication, url: string): Promise<void> {
   await electronApp.evaluate((_ctx, tabUrl: string) => {
-    const tm = (global as any).__tabManager__;
+    const tm = (globalThis as typeof globalThis & { __tabManager__?: TabManagerTestApi }).__tabManager__;
     tm?.createTab(tabUrl);
   }, url);
 }
@@ -188,7 +196,7 @@ async function createTab(electronApp: ElectronApplication, url: string): Promise
  */
 async function flushSession(electronApp: ElectronApplication): Promise<void> {
   await electronApp.evaluate(() => {
-    const tm = (global as any).__tabManager__;
+    const tm = (globalThis as typeof globalThis & { __tabManager__?: TabManagerTestApi }).__tabManager__;
     tm?.saveSession();
     tm?.flushSession();
   });

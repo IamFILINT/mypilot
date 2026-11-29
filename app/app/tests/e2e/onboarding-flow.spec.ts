@@ -13,7 +13,7 @@
 import { test, expect } from '@playwright/test';
 import path from 'node:path';
 import fs from 'node:fs';
-import { launchApp, teardownApp, AppHandle, evalInMain } from '../setup/electron-launcher';
+import { launchApp, teardownApp, AppHandle } from '../setup/electron-launcher';
 
 // ---------------------------------------------------------------------------
 // Selectors
@@ -23,7 +23,6 @@ const CAPABILITY_PILL_SELECTOR = '[data-testid="capability-pill"]';
 const AGENT_NAME_INPUT_SELECTOR = '[data-testid="agent-name-input"]';
 const CONTINUE_GOOGLE_SELECTOR = '[data-testid="continue-with-google"]';
 const SCOPE_CHECKBOX_SELECTOR = '[data-testid="scope-checkbox"]';
-const ONBOARDING_COMPLETE_SELECTOR = '[data-testid="onboarding-complete"]';
 const SHELL_TABS_SELECTOR = '[data-testid="tab-strip"]';
 
 test.describe('Onboarding Flow', () => {

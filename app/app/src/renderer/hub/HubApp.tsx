@@ -395,7 +395,7 @@ export function HubApp(): React.ReactElement {
     } catch (err) {
       console.error('[HubApp] createSession failed', err);
     }
-  }, [isMock, setViewMode, enterChat, setSessions]);
+  }, [isMock, enterChat, setSessions]);
 
   const handleFollowUp = useCallback(async (
     sessionId: string,

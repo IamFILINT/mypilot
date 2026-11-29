@@ -38,7 +38,6 @@ import type { ElectronApplication, Page } from '@playwright/test';
 // ---------------------------------------------------------------------------
 
 const MY_APP_ROOT = path.resolve(__dirname, '../..');
-const ELECTRON_BIN = path.join(MY_APP_ROOT, 'node_modules', '.bin', 'electron');
 const MAIN_JS = path.join(MY_APP_ROOT, '.vite', 'build', 'main.js');
 
 const LOG_PREFIX = '[golden-path]';
