@@ -16,7 +16,9 @@
  *   - Input blocking is implicit: mouse events route to the topmost view
  *     at the cursor, so the browser view beneath never sees clicks/scrolls.
  */
+import path from 'node:path';
 import { WebContentsView, type BrowserWindow } from 'electron';
+import { assertSessionId } from './ipc-validators';
 import { mainLogger } from './logger';
 
 export type OverlayMode = 'idle' | 'active';
@@ -36,11 +38,21 @@ const entries: Map<string, OverlayEntry> = new Map();
 
 /**
  * Inline HTML/CSS/JS for the overlay. Loaded via data: URL so we don't need
- * a separate Forge/Vite renderer entry. Uses `nodeIntegration: true` (safe
- * here because content is trusted and generated locally) so the inline
- * script can `require('electron').ipcRenderer.invoke('takeover:stop', id)`.
+ * a separate renderer entry. The session id is HTML-escaped into a data
+ * attribute (never interpolated into JavaScript), and the page reaches IPC
+ * through a narrow preload bridge with Node integration disabled.
  */
+function escapeHtmlAttribute(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function overlayHtml(sessionId: string): string {
+  const safeSessionId = escapeHtmlAttribute(assertSessionId(sessionId));
   const html = `<!doctype html>
 <html>
 <head>
@@ -195,7 +207,7 @@ function overlayHtml(sessionId: string): string {
   body.hover .button { opacity: 1; transform: translateY(0) scale(1); }
 </style>
 </head>
-<body>
+<body data-session-id="${safeSessionId}">
   <div class="overlay" id="overlay">
     <div class="glow"></div>
     <div class="chip"><span class="dot"></span><span>Automating</span></div>
@@ -207,8 +219,8 @@ function overlayHtml(sessionId: string): string {
     </button>
   </div>
 <script>
-  const { ipcRenderer } = require('electron');
-  const SESSION_ID = ${JSON.stringify(sessionId)};
+  const bridge = window.takeoverOverlay;
+  const SESSION_ID = document.body.dataset.sessionId;
   const body = document.body;
   const overlay = document.getElementById('overlay');
   const button = document.getElementById('takeover');
@@ -218,10 +230,8 @@ function overlayHtml(sessionId: string): string {
   // on fresh overlays opened for not-yet-navigated sessions.
   body.dataset.mode = 'idle';
 
-  ipcRenderer.on('takeover:mode', (_e, mode) => {
-    if (mode === 'idle' || mode === 'active') {
-      body.dataset.mode = mode;
-    }
+  bridge.onMode((mode) => {
+    body.dataset.mode = mode;
   });
 
   overlay.addEventListener('mouseenter', () => body.classList.add('hover'));
@@ -229,7 +239,7 @@ function overlayHtml(sessionId: string): string {
 
   button.addEventListener('click', (e) => {
     e.stopPropagation();
-    ipcRenderer.invoke('takeover:stop', SESSION_ID);
+    bridge.stop(SESSION_ID);
   });
 </script>
 </body>
@@ -240,9 +250,10 @@ function overlayHtml(sessionId: string): string {
 function createOverlayEntry(sessionId: string, mode: OverlayMode): OverlayEntry {
   const view = new WebContentsView({
     webPreferences: {
-      contextIsolation: false,
-      nodeIntegration: true,
+      contextIsolation: true,
+      nodeIntegration: false,
       sandbox: false,
+      preload: path.join(__dirname, 'takeoverOverlay.js'),
       backgroundThrottling: false,
     },
   });

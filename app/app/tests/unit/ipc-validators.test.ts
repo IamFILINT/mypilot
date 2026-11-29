@@ -7,7 +7,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { assertString, assertOneOf } from '../../src/main/ipc-validators';
+import { assertString, assertSessionId, assertOneOf } from '../../src/main/ipc-validators';
 
 describe('assertString()', () => {
   it('returns the string when valid', () => {
@@ -112,5 +112,18 @@ describe('assertOneOf()', () => {
   it('works with a single-item allowed list', () => {
     expect(assertOneOf('only', 'field', ['only'] as const)).toBe('only');
     expect(() => assertOneOf('other', 'field', ['only'] as const)).toThrow('field must be one of: only');
+  });
+});
+
+describe('assertSessionId()', () => {
+  it('accepts UUIDs and hyphenated test ids', () => {
+    expect(assertSessionId('550e8400-e29b-41d4-a716-446655440000')).toBe('550e8400-e29b-41d4-a716-446655440000');
+    expect(assertSessionId('session-1')).toBe('session-1');
+  });
+
+  it('rejects characters that could break an inline HTML/JS context', () => {
+    expect(() => assertSessionId('x"></script><script>alert(1)</script>')).toThrow('invalid format');
+    expect(() => assertSessionId('a b')).toThrow('invalid format');
+    expect(() => assertSessionId(42)).toThrow('id must be a string');
   });
 });

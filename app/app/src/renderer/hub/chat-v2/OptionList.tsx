@@ -111,12 +111,12 @@ interface ReadyProps {
 
 const OTHER_TOKEN = '__other__';
 
-/** Returns a Google favicon URL for a given product URL. Falls back to
- *  undefined when the URL cannot be parsed. */
+/** Returns the site's own favicon URL. Falls back to undefined when the URL
+ *  cannot be parsed. This avoids sending browsing data to a third party. */
 function siteFaviconUrl(url: string): string | undefined {
   try {
     const { hostname } = new URL(url);
-    return `https://www.google.com/s2/favicons?domain=${hostname}&sz=64`;
+    return `https://${hostname}/favicon.ico`;
   } catch {
     return undefined;
   }

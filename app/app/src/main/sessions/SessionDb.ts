@@ -1,4 +1,5 @@
 import Database from 'better-sqlite3';
+import { redactSensitiveValues } from '../logRedaction';
 import { mainLogger } from '../logger';
 import { DB_SCHEMA_VERSION, RECOVERY_ERROR, VALID_STATUSES, MAX_ATTACHMENTS_PER_SESSION } from './db-constants';
 import type { HlEvent, SessionStatus } from '../../shared/session-schemas';
@@ -606,7 +607,7 @@ export class SessionDb {
   appendEvent(sessionId: string, seq: number, event: HlEvent): void {
     if (this.closed) return;
     try {
-      this.stmts.appendEvent.run(sessionId, seq, event.type, JSON.stringify(event));
+      this.stmts.appendEvent.run(sessionId, seq, event.type, JSON.stringify(redactSensitiveValues(event)));
     } catch (err) {
       mainLogger.error('SessionDb.appendEvent.failed', {
         sessionId, seq, type: event.type,
@@ -618,7 +619,7 @@ export class SessionDb {
   appendEventsBatch(sessionId: string, events: Array<{ seq: number; event: HlEvent }>): void {
     const txn = this.db.transaction((items: Array<{ seq: number; event: HlEvent }>) => {
       for (const { seq, event } of items) {
-        this.stmts.appendEvent.run(sessionId, seq, event.type, JSON.stringify(event));
+        this.stmts.appendEvent.run(sessionId, seq, event.type, JSON.stringify(redactSensitiveValues(event)));
       }
     });
     try {

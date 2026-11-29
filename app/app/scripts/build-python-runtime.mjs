@@ -64,8 +64,10 @@ function installManagedPython(version) {
   // interpreter, which is what makes the payload self-contained.
   const interpreter = capture('uv', ['python', 'find', version, '--managed-python']);
   if (!fs.existsSync(interpreter)) throw new Error(`uv reported no interpreter: ${interpreter}`);
-  // .../<install-root>/bin/python3.12 -> <install-root>
-  return path.resolve(path.dirname(interpreter), '..');
+  // POSIX uv installs put the interpreter in <install-root>/bin/python3.12;
+  // Windows uv puts it directly at <install-root>\python.exe.
+  const dir = path.dirname(interpreter);
+  return path.basename(dir).toLowerCase() === 'bin' ? path.resolve(dir, '..') : dir;
 }
 
 export function buildPythonRuntime() {

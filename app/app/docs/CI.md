@@ -56,10 +56,11 @@ from the browser-use fork. With no `MYPILOT_BROWSER_USE_SRC` override,
 `<product>/../browser-use`, a sibling of the checkout, and hard-fails with
 `missing required source .../browser-use/pyproject.toml` when it is absent.
 
-The fork is private, so it is wired in through the **`BROWSER_USE_FORK_URL`
-repository variable**. Until that variable is set, `e2e` skips with an explicit
-notice instead of failing on a missing third-party checkout. Setting the
-variable enables the job with no further edits.
+The fork is wired in through the **`BROWSER_USE_URL` repository variable**.
+When it is unset, `e2e` falls back to upstream `browser-use/browser-use` and
+still runs — the job never silently turns green without executing tests.
+The job is pinned to `ubuntu-24.04` because Playwright 1.59.1 has no build for
+newer runner images.
 
 ### `release.yml` — tag-driven GitHub Release
 

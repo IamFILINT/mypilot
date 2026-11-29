@@ -4,6 +4,7 @@ import {
   isContentFieldName,
   isSecretFieldName,
   redactSecretsInText,
+  redactSensitiveValues,
   redactString,
   redactValue,
   sanitizeUrl,
@@ -118,5 +119,17 @@ describe('log redaction', () => {
     const safe = sanitizeLogExtra({ ts: 'not-a-timestamp', level: 'info' });
     expect(safe?.extra_ts).toBe('not-a-timestamp');
     expect(safe?.extra_level).toBe('info');
+  });
+
+  it('redacts credentials in persisted events without destroying their content', () => {
+    const safe = redactSensitiveValues({
+      type: 'step',
+      prompt: 'Book a flight to NYC',
+      routerToken: 'sk-abcdef123456',
+      url: 'https://example.com/cb?code=secretcode',
+    }) as Record<string, unknown>;
+    expect(safe.prompt).toBe('Book a flight to NYC');
+    expect(safe.routerToken).toBe('[redacted]');
+    expect(String(safe.url)).not.toContain('secretcode');
   });
 });

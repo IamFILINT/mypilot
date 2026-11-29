@@ -1,15 +1,16 @@
 # MyPilot — Current State
 
-**Generated:** 2026-10-02 (post-audit fix sweep + first green CI)
+**Generated:** 2026-11-29 (branding + CI/release/hardening sweep)
 **Branch:** `main`
-**CI:** first run of record `36923047276` — all 7 jobs green
+**CI:** run `46274977573` was 6/7 green; E2E runner pin and always-run gate await the next verification run
 
 ---
 
 ## Test Suite Results
 
-Verified on GitHub Actions (ubuntu-latest, x64) in run `36923047276`, and
-reproduced locally on Android/arm64 where noted.
+Verified on GitHub Actions (x64); latest recorded run `46274977573`, with the
+E2E runner pin awaiting its next verification run. Reproduced locally on
+Android/arm64 where noted.
 
 | Suite | Runner | Result | Count | Notes |
 |---|---|---|---|---|
@@ -18,7 +19,7 @@ reproduced locally on Android/arm64 where noted.
 | TypeScript typecheck | tsc | PASS | 0 errors | tsc --noEmit |
 | ESLint | eslint | PASS | 0 errors | crashes locally (ARM64), fine on x64 |
 | db:schema:check | ts-node + vitest | PASS | — | asserts SessionDb schema manifest |
-| E2E (Playwright) | — | SKIPPED | — | needs `BROWSER_USE_FORK_URL` |
+| E2E (Playwright) | ubuntu-24.04 | PENDING | — | no silent skips; falls back to upstream browser-use when `BROWSER_USE_URL` is unset |
 
 The 22 unit failures seen on an Android/arm64 host are environmental, not
 code defects: `better-sqlite3` and `node-pty` have no prebuilt bindings for

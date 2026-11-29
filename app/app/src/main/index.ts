@@ -126,7 +126,7 @@ import {
   setAnnouncedCdpPort,
   verifyCdpOwnership,
 } from './startup/cli';
-import { assertString, assertAttachments, type ValidatedAttachment } from './ipc-validators';
+import { assertString, assertSessionId, assertAttachments, type ValidatedAttachment } from './ipc-validators';
 // Agent loop: CLI subprocess driving the browser harness. Engine is
 // pluggable (claude-code, codex, …) — see src/main/hl/engines/.
 import { bootstrapHarness, harnessDir, skillIdToPath, skillMetaFromPath } from './hl/harness';
@@ -1877,7 +1877,7 @@ app.whenReady().then(async () => {
 
   // ---- Takeover overlay (pulsing glow + stop-and-take-over button) ----
   ipcMain.handle('takeover:show', (_event, id: string, bounds: { x: number; y: number; width: number; height: number }, mode?: 'idle' | 'active') => {
-    const validatedId = assertString(id, 'id', 100);
+    const validatedId = assertSessionId(id);
     if (!shellWindow) return;
     takeoverOverlay.show(validatedId, shellWindow, bounds, mode ?? 'idle');
     // The browser view was attached before us most of the time; reraise to
@@ -1891,7 +1891,7 @@ app.whenReady().then(async () => {
   });
 
   ipcMain.handle('takeover:stop', (_event, id: string) => {
-    const validatedId = assertString(id, 'id', 100);
+    const validatedId = assertSessionId(id);
     mainLogger.info('main.takeover:stop', { id: validatedId });
     try { sessionManager.cancelSession(validatedId); } catch (err) {
       mainLogger.warn('main.takeover:stop.cancelError', { id: validatedId, error: (err as Error).message });

@@ -25,10 +25,10 @@ function trayAssetDir(): string {
 
 function getTrayIcon(): Electron.NativeImage {
   const dir = trayAssetDir();
-  const icon = nativeImage.createFromBuffer(fs.readFileSync(path.join(dir, 'bu-logo-16.png')));
+  const icon = nativeImage.createFromBuffer(fs.readFileSync(path.join(dir, 'mypilot-logo-16.png')));
 
   // Add the @2x representation before marking as a template so macOS can adapt it in light/dark menu bars.
-  icon.addRepresentation({ scaleFactor: 2, buffer: fs.readFileSync(path.join(dir, 'bu-logo-32.png')) });
+  icon.addRepresentation({ scaleFactor: 2, buffer: fs.readFileSync(path.join(dir, 'mypilot-logo-32.png')) });
   icon.setTemplateImage(true);
 
   return icon;
