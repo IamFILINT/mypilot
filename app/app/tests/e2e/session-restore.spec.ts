@@ -152,6 +152,7 @@ interface TabState {
 interface TabManagerState {
   tabs: Array<{ id: string; url: string }>;
   activeId: string | null;
+  activeTabId: string | null;
   cdpPort: number | null;
 }
 
