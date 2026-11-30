@@ -175,7 +175,7 @@ async function runParity(opts: {
 
   // Load or capture baseline
   let baseline: Record<string, ConsoleError[]>;
-  let baselineSource: 'stub' | 'real' = 'stub';
+  let baselineSource: 'stub' | 'real';
 
   if (opts.captureBaseline) {
     console.log(`${LOG_PREFIX} Capturing Chrome baseline for ${sites.length} sites...`);

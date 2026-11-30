@@ -60,7 +60,7 @@ describe('preload bridge registry', () => {
     // Onboarding can create a session, so it gets the real API — but it must
     // not also expose a second, partial surface under the same key.
     const onboarding = mockExposeInMainWorld.mock.calls.filter(
-      ([key, value]) => key === 'onboardingAPI',
+      ([key]) => key === 'onboardingAPI',
     );
     expect(onboarding).toHaveLength(1);
   });

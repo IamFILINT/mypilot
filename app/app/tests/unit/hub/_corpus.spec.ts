@@ -6,7 +6,7 @@ const DB = `${process.env.HOME}/Library/Application Support/MyPilot/sessions.db`
 
 describe('corpus coverage', () => {
   it('runs the summarizer against every real bash call in sessions.db and prints stats', () => {
-    let rows: { command: string }[] = [];
+    let rows: { command: string }[];
     try {
       const json = execSync(
         `sqlite3 -json "${DB}" "SELECT DISTINCT json_extract(payload,'$.args.command') AS command FROM session_events WHERE type='tool_call' AND json_extract(payload,'$.name')='Bash'"`,
