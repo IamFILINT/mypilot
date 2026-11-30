@@ -71,12 +71,10 @@ function cleanDomain(site: string | null | undefined): string | null {
   }
 }
 
-const FAVICON_SIZE = 64;
-
 function faviconUrl(site: string | null | undefined): string | null {
   const clean = cleanDomain(site);
   if (!clean) return null;
-  return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(clean)}&sz=${FAVICON_SIZE}`;
+  return `https://${clean}/favicon.ico`;
 }
 
 const DOMAIN_RE = /\b((?:[a-z0-9-]+\.)+[a-z]{2,})(?:\/[^\s]*)?/i;
@@ -197,17 +195,6 @@ function formatElapsed(createdAt: number): string {
   if (hours < 24) return `${hours}h`;
   const days = Math.floor(hours / 24);
   return `${days}d`;
-}
-
-function statusDot(status: string): string {
-  switch (status) {
-    case 'running': return 'cmdbar__dot--running';
-    case 'stuck': return 'cmdbar__dot--stuck';
-    case 'paused': return 'cmdbar__dot--paused';
-    case 'idle': return 'cmdbar__dot--idle';
-    case 'draft': return 'cmdbar__dot--draft';
-    default: return 'cmdbar__dot--stopped';
-  }
 }
 
 function statusLabel(status: string): string {

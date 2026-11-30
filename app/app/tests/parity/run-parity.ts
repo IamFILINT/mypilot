@@ -3,7 +3,7 @@
  *
  * Methodology (plan §8, Critic M1):
  *   1. For each URL in sites.json:
- *      a. Navigate via The Browser (Playwright-Electron)
+ *      a. Navigate via MyPilot (Playwright-Electron)
  *      b. Collect console messages during a 30s load window
  *      c. Filter to level='error' only
  *   2. Load chrome-baseline.json (captured from stock Chrome separately)
@@ -75,7 +75,7 @@ export interface ParityReport {
 
 function normaliseErrorText(text: string): string {
   // Strip stack trace line numbers and dynamic identifiers to allow
-  // fuzzy matching between Chrome and The Browser console errors.
+  // fuzzy matching between Chrome and MyPilot console errors.
   return text
     .replace(/:\d+:\d+/g, '') // strip :line:col
     .replace(/https?:\/\/[^\s]+/g, '[URL]') // strip URLs
@@ -175,7 +175,7 @@ async function runParity(opts: {
 
   // Load or capture baseline
   let baseline: Record<string, ConsoleError[]>;
-  let baselineSource: 'stub' | 'real' = 'stub';
+  let baselineSource: 'stub' | 'real';
 
   if (opts.captureBaseline) {
     console.log(`${LOG_PREFIX} Capturing Chrome baseline for ${sites.length} sites...`);
@@ -197,8 +197,8 @@ async function runParity(opts: {
       baseline[url] = Array.isArray(errors) ? (errors as ConsoleError[]) : [];
     }
     baselineSource = Object.values(baseline).some((v) => v.length > 0) ? 'real' : 'stub';
-    console.log(`${LOG_PREFIX} Loaded baseline (source=${baselineSource})`);
   }
+  console.log(`${LOG_PREFIX} Baseline source: ${baselineSource}`);
 
   // Run parity checks
   const results: SiteParityResult[] = [];

@@ -16,10 +16,14 @@ function makeTempDir(): string {
 }
 
 describe('PostHog remote telemetry payloads', () => {
+  const TEST_KEY = 'phc_mypilot_test_key';
   let tmpDir: string;
   let fetchMock: ReturnType<typeof vi.fn>;
+  let previousKey: string | undefined;
 
   beforeEach(() => {
+    previousKey = process.env.POSTHOG_API_KEY;
+    process.env.POSTHOG_API_KEY = TEST_KEY;
     tmpDir = makeTempDir();
     fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200 });
     vi.stubGlobal('fetch', fetchMock);
@@ -27,6 +31,11 @@ describe('PostHog remote telemetry payloads', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    if (previousKey === undefined) {
+      delete process.env.POSTHOG_API_KEY;
+    } else {
+      process.env.POSTHOG_API_KEY = previousKey;
+    }
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
@@ -40,6 +49,7 @@ describe('PostHog remote telemetry payloads', () => {
     const [, init] = fetchMock.mock.calls[0]!;
     const body = JSON.parse(String((init as RequestInit).body));
     expect(body).toMatchObject({
+      api_key: TEST_KEY,
       event: 'metric.daemon_crash_count',
       distinct_id: 'test-install-id',
     });
@@ -59,11 +69,24 @@ describe('PostHog remote telemetry payloads', () => {
     const [, init] = fetchMock.mock.calls[0]!;
     const body = JSON.parse(String((init as RequestInit).body));
     expect(body).toMatchObject({
+      api_key: TEST_KEY,
       event: 'unit_test_event',
       distinct_id: 'test-install-id',
     });
     expect(body.properties).toMatchObject({
       source: 'unit-test',
     });
+  });
+
+  it('does not send remote events without a configured project key', async () => {
+    delete process.env.POSTHOG_API_KEY;
+    vi.resetModules();
+    const { TelemetryEmitter } = await import('../../src/main/telemetry');
+    const tel = new TelemetryEmitter({ userDataPath: tmpDir, mode: 'remote' });
+
+    tel.increment('daemon_crash_count', 1);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

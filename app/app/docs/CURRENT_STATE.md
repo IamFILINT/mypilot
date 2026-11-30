@@ -1,15 +1,15 @@
 # MyPilot — Current State
 
-**Generated:** 2026-10-02 (post-audit fix sweep + first green CI)
-**Branch:** `main`
-**CI:** first run of record `36923047276` — all 7 jobs green
+**Generated:** 2026-11-30 (full fork-remnant sweep + CI/release/hardening + lint warning cleanup)
+**Branch:** `fix/branding-ci-hardening`
+**CI:** run `46378535739` — all 7 jobs green, 0 ESLint problems
 
 ---
 
 ## Test Suite Results
 
-Verified on GitHub Actions (ubuntu-latest, x64) in run `36923047276`, and
-reproduced locally on Android/arm64 where noted.
+Verified on GitHub Actions (x64) in run `46378535739`, with all 7 jobs green.
+Reproduced locally on Android/arm64 where noted.
 
 | Suite | Runner | Result | Count | Notes |
 |---|---|---|---|---|
@@ -18,7 +18,7 @@ reproduced locally on Android/arm64 where noted.
 | TypeScript typecheck | tsc | PASS | 0 errors | tsc --noEmit |
 | ESLint | eslint | PASS | 0 errors | crashes locally (ARM64), fine on x64 |
 | db:schema:check | ts-node + vitest | PASS | — | asserts SessionDb schema manifest |
-| E2E (Playwright) | — | SKIPPED | — | needs `BROWSER_USE_FORK_URL` |
+| E2E (Playwright) | ubuntu-24.04 | ✓ PASS | — | no silent skips; falls back to upstream browser-use when `BROWSER_USE_URL` is unset |
 
 The 22 unit failures seen on an Android/arm64 host are environmental, not
 code defects: `better-sqlite3` and `node-pty` have no prebuilt bindings for
@@ -59,6 +59,11 @@ than locally.
 ---
 
 ## Recent Changes (2026-09-30)
+
+### Inherited branding sweep (2026-11-30)
+- Replaced remaining first-party `The Browser` / `agentic-browser` strings and the upstream social link with MyPilot branding.
+- Removed the embedded upstream PostHog key; remote telemetry now requires a MyPilot-owned `POSTHOG_API_KEY`.
+- Added CI-enforced branding guards and a no-key telemetry regression test.
 
 ### Bug Fixes
 - Fixed 6 critical bugs (session drop, token double-count, wrong binary, no timeout, SystemExit kill)
@@ -105,13 +110,13 @@ Resolved since the first sweep:
   and `preload-bridges.test.ts`, in the `unit` job.
 - ~~No coverage gate enforced~~ — enforced in `unit` as a regression gate;
   see the threshold note in [CI.md](CI.md).
+- ~~Inherited fork branding in first-party surfaces~~ — replaced in docs,
+  visual QA, Sentry, and telemetry; CI guards reintroduction.
 
 Still open, and both are external rather than code problems:
 
-- **E2E never runs until `BROWSER_USE_FORK_URL` is set.** The repository
-  currently has zero variables and zero secrets. The private browser-use fork
-  is required by the forge `prePackage` staging step, so without it no
-  packaged app can be produced anywhere — CI or locally.
-- **The release pipeline has still never been executed.** Its paths are now
-  correct against the real layout and verified by existence checks, but the
-  first `workflow_dispatch` is the only true test.
+- **E2E depends on a browser-use source checkout.** CI falls back to the
+  public upstream source when `BROWSER_USE_URL` is unset; a private fork can
+  still be supplied through that variable for parity with production builds.
+- **Tag-based prereleases require the prerelease suffix in `package.json`.**
+  Manual `workflow_dispatch` prereleases bypass that version gate.

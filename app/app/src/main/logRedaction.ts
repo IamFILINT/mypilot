@@ -153,3 +153,30 @@ export function redactValue(key: string, value: unknown, depth = 0): unknown {
   // Functions/symbols/bigints carry no diagnostic value in a log line.
   return `[${typeof value}]`;
 }
+
+/**
+ * Strip credential-shaped values from structured data that must stay readable
+ * (unlike `redactValue`, this does not fingerprint user content). Used before
+ * session events are persisted to disk.
+ */
+export function redactSensitiveValues(value: unknown, depth = 0): unknown {
+  if (value === null || value === undefined) return value;
+  if (typeof value === 'string') {
+    const asUrl = sanitizeUrl(value);
+    return redactSecretsInText(asUrl ?? value);
+  }
+  if (typeof value === 'number' || typeof value === 'boolean') return value;
+  if (Array.isArray(value)) {
+    if (depth > 6) return '[array]';
+    return value.slice(0, 100).map((item) => redactSensitiveValues(item, depth + 1));
+  }
+  if (typeof value === 'object') {
+    if (depth > 6) return '[object]';
+    const out: Record<string, unknown> = {};
+    for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+      out[key] = isSecretFieldName(key) ? REDACTED : redactSensitiveValues(child, depth + 1);
+    }
+    return out;
+  }
+  return `[${typeof value}]`;
+}

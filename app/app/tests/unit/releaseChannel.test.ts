@@ -11,7 +11,9 @@
  * channel is still a placeholder.
  */
 
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
@@ -35,6 +37,28 @@ const RELEASE_REFERENCE_FILES = [
 
 /** The upstream repo must never reappear as our update source. */
 const FORBIDDEN = 'browser-use/desktop';
+
+const BRANDING_REFERENCE_FILES = [
+  '../../.github/workflows/release.yml',
+  '../CONTRIBUTING.md',
+  'config/sentry.ts',
+  'src/main/billing/usage.ts',
+  'src/main/identity/AccountStore.ts',
+  'src/main/telemetry.ts',
+  'src/renderer/design/DESIGN_SYSTEM.md',
+  'tests/parity/chrome-baseline.json',
+  'tests/parity/run-parity.ts',
+  'tests/setup/playwright.config.ts',
+  'tests/visual/review.html',
+];
+
+const INHERITED_BRANDING = [
+  'The Browser',
+  'agentic-browser',
+  'browser_use',
+  'phc_F8JMNjW1i2KbGUTaW1unnDdLSPCoyc52SGRU0JecaUh',
+  'x.com/browser_use',
+];
 
 function readIfPresent(rel: string): string | null {
   const full = path.join(appRoot, rel);
@@ -85,6 +109,44 @@ describe('release channel', () => {
       RELEASE_OWNER !== 'browser-use';
     if (RELEASE_OWNER.startsWith('REPLACE_WITH')) {
       expect(looksConfigured).toBe(false);
+    }
+  });
+});
+
+describe('release metadata resolution', () => {
+  const script = path.resolve(appRoot, '../../.github/scripts/resolve-release-metadata.mjs');
+
+  it('accepts a prerelease tag and writes delimiter-safe outputs', () => {
+    const outputPath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'mypilot-release-')), 'out');
+    execFileSync(process.execPath, [script], {
+      cwd: appRoot,
+      stdio: 'pipe',
+      env: { ...process.env, INPUT_TAG: 'v1.2.3-rc.1', GITHUB_OUTPUT: outputPath },
+    });
+    const outputs = fs.readFileSync(outputPath, 'utf8');
+    expect(outputs).toMatch(/^tag<<MYPILOT_EOF_[0-9a-f]{16}\nv1\.2\.3-rc\.1\nMYPILOT_EOF_/m);
+    expect(outputs).toContain('release_name<<');
+    expect(outputs).toContain('MyPilot v1.2.3-rc.1');
+    expect(outputs).toMatch(/prerelease<<MYPILOT_EOF_[0-9a-f]{16}\ntrue\nMYPILOT_EOF_/m);
+  });
+
+  it('rejects shell-injection-shaped tags', () => {
+    expect(() =>
+      execFileSync(process.execPath, [script], {
+        cwd: appRoot,
+        stdio: 'pipe',
+        env: { ...process.env, INPUT_TAG: 'v1.2.3; touch /tmp/pwned' },
+      }),
+    ).toThrow(/Invalid release tag/);
+  });
+});
+
+describe('inherited branding', () => {
+  it.each(BRANDING_REFERENCE_FILES)('%s has no inherited fork branding', (file) => {
+    const contents = readIfPresent(file);
+    if (contents === null) return;
+    for (const value of INHERITED_BRANDING) {
+      expect(contents).not.toContain(value);
     }
   });
 });

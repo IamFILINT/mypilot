@@ -302,6 +302,12 @@ const config: ForgeConfig = {
           config: 'vite.preload.config.ts',
           target: 'preload',
         },
+        {
+          // Takeover overlay preload (data: URL view, no Node integration)
+          entry: 'src/preload/takeoverOverlay.ts',
+          config: 'vite.preload.config.ts',
+          target: 'preload',
+        },
       ],
       renderer: [
         {

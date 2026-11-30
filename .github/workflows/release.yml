@@ -50,9 +50,9 @@ on:
         required: false
         default: ''
 
-# Scope concurrency per tag and platform. Windows and Linux can publish
-# independent assets to the same release concurrently, while duplicate jobs for
-# the same platform/tag still queue instead of overwriting each other.
+# Scope concurrency per tag. Publishing jobs must not race on the same GitHub
+# Release: one job at a time per tag queues behind the others instead of
+# overwriting release metadata or dropping uploaded assets.
 
 env:
   NODE_VERSION: '22'
@@ -90,7 +90,7 @@ jobs:
     needs: release-metadata
     if: ${{ github.event_name == 'push' || github.event.inputs.platform == 'all' || github.event.inputs.platform == 'mac' }}
     concurrency:
-      group: release-${{ github.event.inputs.tag || github.ref_name }}-mac
+      group: release-${{ github.event.inputs.tag || github.ref_name }}
       cancel-in-progress: false
     runs-on: macos-latest
     # 90 min covers a slow Apple notary queue (we've seen 30+ min of "In
@@ -251,9 +251,11 @@ jobs:
       - name: Validate package version for tag releases
         if: startsWith(github.ref, 'refs/tags/')
         shell: bash
+        env:
+          RELEASE_TAG: ${{ needs.release-metadata.outputs.tag }}
         run: |
           set -euo pipefail
-          tag="${{ needs.release-metadata.outputs.tag }}"
+          tag="$RELEASE_TAG"
           tag_version="${tag#v}"
           package_version="$(node -p "require('./app/app/package.json').version")"
           if [[ "$tag_version" != "$package_version" ]]; then
@@ -357,7 +359,7 @@ jobs:
       - name: Upload DMG artifact (backup)
         uses: actions/upload-artifact@v7
         with:
-          name: agentic-browser-${{ github.sha }}
+          name: mypilot-${{ github.sha }}
           path: |
             release-assets/*.dmg
             release-assets/*.zip
@@ -449,7 +451,7 @@ jobs:
     needs: release-metadata
     if: ${{ github.event_name == 'push' || github.event.inputs.platform == 'all' || github.event.inputs.platform == 'windows' }}
     concurrency:
-      group: release-${{ github.event.inputs.tag || github.ref_name }}-windows
+      group: release-${{ github.event.inputs.tag || github.ref_name }}
       cancel-in-progress: false
     runs-on: windows-latest
     timeout-minutes: 60
@@ -484,8 +486,10 @@ jobs:
       - name: Validate package version for tag releases
         if: startsWith(github.ref, 'refs/tags/')
         shell: pwsh
+        env:
+          RELEASE_TAG: ${{ needs.release-metadata.outputs.tag }}
         run: |
-          $tag = '${{ needs.release-metadata.outputs.tag }}'
+          $tag = $env:RELEASE_TAG
           $tagVersion = $tag.TrimStart('v')
           $packageVersion = node -p "require('./app/app/package.json').version"
           if ($tagVersion -ne $packageVersion) {
@@ -623,7 +627,7 @@ jobs:
     needs: release-metadata
     if: ${{ github.event_name == 'push' || github.event.inputs.platform == 'all' || github.event.inputs.platform == 'linux' }}
     concurrency:
-      group: release-${{ github.event.inputs.tag || github.ref_name }}-linux
+      group: release-${{ github.event.inputs.tag || github.ref_name }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -653,9 +657,11 @@ jobs:
       - name: Validate package version for tag releases
         if: startsWith(github.ref, 'refs/tags/')
         shell: bash
+        env:
+          RELEASE_TAG: ${{ needs.release-metadata.outputs.tag }}
         run: |
           set -euo pipefail
-          tag="${{ needs.release-metadata.outputs.tag }}"
+          tag="$RELEASE_TAG"
           tag_version="${tag#v}"
           package_version="$(node -p "require('./app/app/package.json').version")"
           if [[ "$tag_version" != "$package_version" ]]; then

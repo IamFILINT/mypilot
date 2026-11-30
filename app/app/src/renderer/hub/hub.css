@@ -4792,6 +4792,19 @@ button:focus:not(:focus-visible) {
   box-sizing: border-box;
 }
 
+.sidebar__brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.sidebar__brand-mark {
+  display: inline-flex;
+  align-items: center;
+  color: var(--color-accent-default, #58a6ff);
+}
+
 .sidebar__quick {
   display: flex;
   flex-direction: column;

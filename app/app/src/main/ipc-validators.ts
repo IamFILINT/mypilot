@@ -11,6 +11,13 @@ export function assertString(value: unknown, field: string, max = 10000): string
   return value;
 }
 
+/** Session ids are UUIDs at runtime; the restricted alphabet also covers test ids. */
+export function assertSessionId(value: unknown, field = 'id'): string {
+  const id = assertString(value, field, 128);
+  if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new Error(`${field} has an invalid format`);
+  return id;
+}
+
 export function assertOneOf<T extends string>(value: unknown, field: string, allowed: readonly T[]): T {
   if (typeof value !== 'string' || !allowed.includes(value as T)) {
     throw new Error(`${field} must be one of: ${allowed.join(', ')}`);

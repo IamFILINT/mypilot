@@ -56,7 +56,7 @@ export function HubApp(): React.ReactElement {
 
   useEffect(() => {
     console.log('[HubApp] sessions changed', { count: sessions.length, ts: Date.now(), ids: sessions.map((s) => s.id.slice(0, 8)) });
-  }, [sessions.length]);
+  }, [sessions]);
 
   useEffect(() => {
     console.log('[HubApp] mount -> detaching all browser views to clear stale state');
@@ -395,7 +395,7 @@ export function HubApp(): React.ReactElement {
     } catch (err) {
       console.error('[HubApp] createSession failed', err);
     }
-  }, [isMock, setViewMode, enterChat]);
+  }, [isMock, enterChat, setSessions]);
 
   const handleFollowUp = useCallback(async (
     sessionId: string,

@@ -96,7 +96,9 @@ function dirSizeMB(dir) {
  * are reachable only from browser_use/llm/google (Gemini) and
  * browser_use/integrations/gmail. MyPilot sends every LLM call through the
  * one-api router's OpenAI-compatible endpoint, so neither path is ever
- * imported. The vendored fork itself is left untouched so it stays
+ * imported. Newer upstream releases pull the same stack in through the
+ * `pydantic-ai-slim[google]` extra instead of direct dependencies, so drop
+ * that extra too. The source checkout itself is left untouched so it stays
  * syncable with upstream; the prune is packaging-only, and
  * build-python-runtime.mjs smoke-tests `import browser_use` afterwards.
  */
@@ -110,20 +112,23 @@ function pruneGoogleDeps() {
     'google-auth',
     'google-auth-oauthlib',
   ];
-  const pruned = original
+  const removed = googleDeps.filter((dep) => original.includes(`"${dep}`));
+  let pruned = original
     .split('\n')
     .filter((line) => !googleDeps.some((dep) => line.trim().startsWith(`"${dep}`)))
     .join('\n');
 
-  const removed = googleDeps.filter((dep) => original.includes(`"${dep}`));
+  pruned = pruned.replace(/(pydantic-ai-slim\[)([^"\]]+)(\])/g, (match, prefix, extras, suffix) => {
+    const parts = extras.split(',').map((part) => part.trim());
+    const kept = parts.filter((part) => part !== 'google');
+    if (kept.length === parts.length) return match;
+    removed.push('pydantic-ai-slim[google]');
+    return `${prefix}${kept.join(',')}${suffix}`;
+  });
+
   if (removed.length === 0) {
     throw new Error(
       'stage-sidecar-resources: no Google dependencies found to prune — update pruneGoogleDeps()',
-    );
-  }
-  if (removed.length !== googleDeps.length) {
-    throw new Error(
-      `stage-sidecar-resources: expected to prune ${googleDeps.length} Google deps, pruned ${removed.length}`,
     );
   }
   fs.writeFileSync(pyproject, pruned);

@@ -139,21 +139,22 @@ function writeCompletedAccount(userDataDir: string): void {
 // TabManagerState types (mirrors src/main/tabs/TabManager.ts)
 // ---------------------------------------------------------------------------
 
-interface TabState {
-  id: string;
-  url: string;
-  title: string;
-  favicon: string | null;
-  isLoading: boolean;
-  canGoBack: boolean;
-  canGoForward: boolean;
-}
-
 interface TabManagerState {
-  tabs: TabState[];
+  tabs: Array<{ id: string; url: string }>;
+  activeId: string | null;
   activeTabId: string | null;
   cdpPort: number | null;
 }
+
+type TabManagerTestApi = {
+  getState(): TabManagerState;
+  getActiveTabId(): string | null;
+  getTabCount(): number;
+  createTab(url: string): void;
+  saveSession(): void;
+  flushSession(): void;
+};
+
 
 /**
  * Read tab state from the live TabManager via global.__tabManager__ which is
@@ -167,9 +168,9 @@ interface TabManagerState {
  */
 async function getTabState(electronApp: ElectronApplication): Promise<TabManagerState | null> {
   return electronApp.evaluate(() => {
-    const tm = (global as any).__tabManager__;
+    const tm = (globalThis as typeof globalThis & { __tabManager__?: TabManagerTestApi }).__tabManager__;
     if (!tm) return null;
-    return tm.getState() as TabManagerState;
+    return tm.getState();
   });
 }
 
@@ -178,7 +179,7 @@ async function getTabState(electronApp: ElectronApplication): Promise<TabManager
  */
 async function createTab(electronApp: ElectronApplication, url: string): Promise<void> {
   await electronApp.evaluate((_ctx, tabUrl: string) => {
-    const tm = (global as any).__tabManager__;
+    const tm = (globalThis as typeof globalThis & { __tabManager__?: TabManagerTestApi }).__tabManager__;
     tm?.createTab(tabUrl);
   }, url);
 }
@@ -188,7 +189,7 @@ async function createTab(electronApp: ElectronApplication, url: string): Promise
  */
 async function flushSession(electronApp: ElectronApplication): Promise<void> {
   await electronApp.evaluate(() => {
-    const tm = (global as any).__tabManager__;
+    const tm = (globalThis as typeof globalThis & { __tabManager__?: TabManagerTestApi }).__tabManager__;
     tm?.saveSession();
     tm?.flushSession();
   });
@@ -362,7 +363,7 @@ test.describe('Session Restore', () => {
 
       // Read active tab ID before quit
       const activeIdBefore = await electronApp.evaluate(() => {
-        const tm = (global as any).__tabManager__;
+        const tm = (globalThis as typeof globalThis & { __tabManager__?: TabManagerTestApi }).__tabManager__;
         return tm?.getActiveTabId() ?? null;
       });
 
@@ -404,7 +405,7 @@ test.describe('Session Restore', () => {
         await shellWin2!.waitForTimeout(2_000);
 
         const activeIdAfter = await app2.evaluate(() => {
-          const tm = (global as any).__tabManager__;
+          const tm = (globalThis as typeof globalThis & { __tabManager__?: TabManagerTestApi }).__tabManager__;
           return tm?.getActiveTabId() ?? null;
         });
 
@@ -453,9 +454,9 @@ test.describe('Session Restore', () => {
 
       // Live tab count must be at least 1 (the fallback new tab)
       const tabCount = await electronApp.evaluate(() => {
-        const tm = (global as any).__tabManager__;
+        const tm = (globalThis as typeof globalThis & { __tabManager__?: TabManagerTestApi }).__tabManager__;
         if (!tm) return -1;
-        return tm.getTabCount() as number;
+        return tm.getTabCount();
       });
 
       log(`Tab count after corrupt session fallback: ${tabCount}`);

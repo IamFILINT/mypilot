@@ -108,7 +108,22 @@ function formatRelative(ts: number): string {
 function faviconUrl(site: string | null | undefined): string | null {
   if (!site) return null;
   const clean = site.replace(/^https?:\/\//, '').replace(/\/.*$/, '');
-  return `https://www.google.com/s2/favicons?domain=${clean}&sz=64`;
+  return `https://${clean}/favicon.ico`;
+}
+
+function MyPilotMark(): React.ReactElement {
+  return (
+    <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+      <path
+        d="M2.5 14V4L9 10.2 15.5 4V14"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <circle cx="15.5" cy="4" r="1.6" fill="currentColor" />
+    </svg>
+  );
 }
 
 function PlusIcon(): React.ReactElement {
@@ -339,6 +354,13 @@ export function Sidebar({ sessions, selectedId, onSelect, onNewAgent, onNewChat,
 
   return (
     <aside className="sidebar" aria-label="Agent sessions">
+      <div className="sidebar__header">
+        <span className="sidebar__brand">
+          <span className="sidebar__brand-mark"><MyPilotMark /></span>
+          <span className="sidebar__header-title">MyPilot</span>
+        </span>
+      </div>
+
       <div className="sidebar__quick">
         {onNewChat && (
           <button

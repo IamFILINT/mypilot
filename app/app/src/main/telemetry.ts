@@ -1,5 +1,5 @@
 /**
- * Telemetry metric emitter for The Browser.
+ * Telemetry metric emitter for MyPilot.
  *
  * API:
  *   telemetry.observe('pill_open_latency_ms', 42)
@@ -30,15 +30,15 @@ const LOG_PREFIX = '[Telemetry]';
 const JSONL_FILENAME = 'telemetry.jsonl';
 const MAX_HISTOGRAM_SAMPLES = 10_000;
 
-// Public PostHog project key — safe to commit. It's a write-only token that
-// can only ingest events; it cannot read analytics. See PostHog docs:
-// https://posthog.com/questions/is-it-ok-to-expose-the-posthog-project-api-key-to-the-public
-//
-// Overridable by environment so operators can point at a self-hosted instance
-// (the default EU endpoint is not reachable from every market we serve) and so
-// automated test runs can disable telemetry entirely.
-const POSTHOG_PUBLIC_KEY = process.env.POSTHOG_API_KEY || 'phc_F8JMNjW1i2KbGUTaW1unnDdLSPCoyc52SGRU0JecaUh';
+// Remote telemetry is opt-in per install and only enabled when a MyPilot-owned
+// project key is supplied at build/runtime. No inherited upstream key is
+// embedded here; without POSTHOG_API_KEY, events stay in the local JSONL log.
+const POSTHOG_PUBLIC_KEY = process.env.POSTHOG_API_KEY || '';
 const POSTHOG_HOST = process.env.POSTHOG_HOST || 'https://eu.i.posthog.com';
+
+function posthogConfigured(): boolean {
+  return POSTHOG_PUBLIC_KEY.length > 0;
+}
 
 // ---------------------------------------------------------------------------
 // Metric thresholds (plan §8.4)
@@ -150,9 +150,10 @@ export class TelemetryEmitter extends EventEmitter {
       fs.mkdirSync(this.userDataPath, { recursive: true });
     }
 
+    const keyLabel = posthogConfigured() ? `${POSTHOG_PUBLIC_KEY.slice(0, 8)}…` : 'unconfigured';
     console.log(
       `${LOG_PREFIX} Initialized mode=${this.mode} localLog=${this.localLogPath} ` +
-      `posthog=${POSTHOG_HOST} keyPrefix=${POSTHOG_PUBLIC_KEY.slice(0, 8)}…`,
+      `posthog=${POSTHOG_HOST} keyPrefix=${keyLabel}`,
     );
   }
 
@@ -341,6 +342,10 @@ export class TelemetryEmitter extends EventEmitter {
     tags?: Record<string, string>,
   ): void {
     if (this.mode !== 'remote') return;
+    if (!posthogConfigured()) {
+      console.log(`${LOG_PREFIX} posthog.skip reason=no-project-key metric=${metric}`);
+      return;
+    }
     // Gate every send on current consent. Reading on each call (rather than
     // caching) means a user who toggles off in Settings stops emitting
     // immediately, no restart needed.
@@ -404,6 +409,10 @@ export function captureEvent(
   eventName: string,
   properties?: Record<string, string | number | boolean>,
 ): void {
+  if (!posthogConfigured()) {
+    console.log(`${LOG_PREFIX} posthog.skip reason=no-project-key event=${eventName}`);
+    return;
+  }
   if (!isTelemetryConsented()) {
     console.log(`${LOG_PREFIX} posthog.skip reason=no-consent event=${eventName}`);
     return;

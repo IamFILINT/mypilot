@@ -17,8 +17,7 @@
  * Track H regression suite.
  */
 
-import { test, expect } from '@playwright/test';
-import { _electron as electron } from '@playwright/test';
+import { _electron as electron, expect, test } from '@playwright/test';
 import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -33,7 +32,6 @@ import type { ElectronApplication } from '@playwright/test';
 // ---------------------------------------------------------------------------
 
 const MY_APP_ROOT = path.resolve(__dirname, '../..');
-const ELECTRON_BIN = path.join(MY_APP_ROOT, 'node_modules', '.bin', 'electron');
 const MAIN_JS = path.join(MY_APP_ROOT, '.vite', 'build', 'main.js');
 
 const LOG_PREFIX = '[preload-regression]';
@@ -125,7 +123,9 @@ test.describe('preload path integrity', () => {
     const page = await getShellWindow(electronApp);
     log(`Shell window URL: ${page.url()}`);
 
-    const hasApi = await page.evaluate(() => typeof (window as any).electronAPI !== 'undefined');
+    const hasApi = await page.evaluate(
+      () => typeof (window as Window & { electronAPI?: unknown }).electronAPI !== 'undefined',
+    );
     expect(hasApi, 'window.electronAPI must be defined — preload path is broken if this fails').toBe(true);
   });
 

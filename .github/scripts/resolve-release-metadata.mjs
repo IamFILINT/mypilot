@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { appendFileSync } from 'node:fs';
 
 function env(name, fallback = '') {
@@ -59,18 +60,17 @@ function isAncestor(commit, targetCommit) {
   }
 }
 
+const TAG_PATTERN = /^v\d+\.\d+\.\d+(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?$/;
+
 function resolveTag() {
   const ref = env('GITHUB_REF');
-  if (ref.startsWith('refs/tags/')) {
-    return ref.slice('refs/tags/'.length);
+  const tag = ref.startsWith('refs/tags/')
+    ? ref.slice('refs/tags/'.length)
+    : env('INPUT_TAG') || `v0.0.0-dev-${env('GITHUB_RUN_ID', 'local')}`;
+  if (!TAG_PATTERN.test(tag)) {
+    throw new Error(`Invalid release tag: ${JSON.stringify(tag)}. Expected vMAJOR.MINOR.PATCH with an optional -prerelease suffix.`);
   }
-
-  const inputTag = env('INPUT_TAG');
-  if (inputTag) {
-    return inputTag;
-  }
-
-  return `v0.0.0-dev-${env('GITHUB_RUN_ID', 'local')}`;
+  return tag;
 }
 
 function resolvePreviousStableTag(tag) {
@@ -97,7 +97,8 @@ function resolvePreviousStableTag(tag) {
 function setOutput(name, value) {
   const outputPath = env('GITHUB_OUTPUT');
   if (outputPath) {
-    appendFileSync(outputPath, `${name}=${value}\n`);
+    const delimiter = `MYPILOT_EOF_${randomBytes(8).toString('hex')}`;
+    appendFileSync(outputPath, `${name}<<${delimiter}\n${value}\n${delimiter}\n`);
   }
 }
 
