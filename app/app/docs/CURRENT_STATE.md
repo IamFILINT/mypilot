@@ -2,13 +2,13 @@
 
 **Generated:** 2026-11-30 (full fork-remnant sweep + CI/release/hardening + lint warning cleanup)
 **Branch:** `fix/branding-ci-hardening`
-**CI:** run `46373409960` — all 7 jobs green, 0 ESLint problems
+**CI:** run `46378535739` — all 7 jobs green, 0 ESLint problems
 
 ---
 
 ## Test Suite Results
 
-Verified on GitHub Actions (x64) in run `46373409960`, with all 7 jobs green.
+Verified on GitHub Actions (x64) in run `46378535739`, with all 7 jobs green.
 Reproduced locally on Android/arm64 where noted.
 
 | Suite | Runner | Result | Count | Notes |
