@@ -26,7 +26,6 @@ function enabled(): boolean {
 
 function log(...args: unknown[]): void {
   if (!enabled()) return;
-  // eslint-disable-next-line no-console
   console.log(PREFIX, ...args);
 }
 
