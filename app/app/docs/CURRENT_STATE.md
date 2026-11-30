@@ -1,14 +1,14 @@
 # MyPilot — Current State
 
-**Generated:** 2026-11-30 (branding + CI/release/hardening sweep + lint warning cleanup)
+**Generated:** 2026-11-30 (full fork-remnant sweep + CI/release/hardening + lint warning cleanup)
 **Branch:** `fix/branding-ci-hardening`
-**CI:** run `46326943322` — all 7 jobs green, 0 ESLint problems
+**CI:** run `46373409960` — all 7 jobs green, 0 ESLint problems
 
 ---
 
 ## Test Suite Results
 
-Verified on GitHub Actions (x64) in run `46326943322`, with all 7 jobs green.
+Verified on GitHub Actions (x64) in run `46373409960`, with all 7 jobs green.
 Reproduced locally on Android/arm64 where noted.
 
 | Suite | Runner | Result | Count | Notes |
@@ -60,6 +60,11 @@ than locally.
 
 ## Recent Changes (2026-09-30)
 
+### Inherited branding sweep (2026-11-30)
+- Replaced remaining first-party `The Browser` / `agentic-browser` strings and the upstream social link with MyPilot branding.
+- Removed the embedded upstream PostHog key; remote telemetry now requires a MyPilot-owned `POSTHOG_API_KEY`.
+- Added CI-enforced branding guards and a no-key telemetry regression test.
+
 ### Bug Fixes
 - Fixed 6 critical bugs (session drop, token double-count, wrong binary, no timeout, SystemExit kill)
 - Fixed 8 high-severity issues (resource leaks, lifecycle, blocking I/O, Windows support)
@@ -105,6 +110,8 @@ Resolved since the first sweep:
   and `preload-bridges.test.ts`, in the `unit` job.
 - ~~No coverage gate enforced~~ — enforced in `unit` as a regression gate;
   see the threshold note in [CI.md](CI.md).
+- ~~Inherited fork branding in first-party surfaces~~ — replaced in docs,
+  visual QA, Sentry, and telemetry; CI guards reintroduction.
 
 Still open, and both are external rather than code problems:
 
