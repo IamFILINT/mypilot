@@ -1,4 +1,4 @@
-# The Browser — Design System Reference
+# MyPilot — Design System Reference
 
 Single source of truth for all renderer surfaces. Generated from `tokens.ts`, `fonts.ts`, `theme.shell.css`, and `theme.onboarding.css`.
 

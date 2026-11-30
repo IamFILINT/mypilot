@@ -1,5 +1,5 @@
 /**
- * Sentry crash reporting configuration for The Browser.
+ * Sentry crash reporting configuration for MyPilot.
  *
  * DSN is provided via environment variable SENTRY_DSN.
  * In dev / when SENTRY_DSN is absent, Sentry initialisation is skipped and
@@ -137,9 +137,9 @@ export function initSentry(cfg: SentryConfig = {}): boolean {
         try {
           // eslint-disable-next-line @typescript-eslint/no-require-imports
           const { app } = require('electron');
-          return `agentic-browser@${app.getVersion()}`;
+          return `mypilot@${app.getVersion()}`;
         } catch {
-          return 'agentic-browser@dev';
+          return 'mypilot@dev';
         }
       })();
 

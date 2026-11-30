@@ -89,4 +89,4 @@ If you plan to send a PR for the feature, open an issue first! and tag it in you
 ## Where to ask questions
 
 [MyPilot Discord](https://discord.com/invite/fqPB2NCNKV)
-[Twitter](https://x.com/browser_use)
+[MyPilot Website](https://mypilot.ir)

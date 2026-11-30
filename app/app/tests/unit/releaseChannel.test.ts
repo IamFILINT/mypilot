@@ -38,6 +38,25 @@ const RELEASE_REFERENCE_FILES = [
 /** The upstream repo must never reappear as our update source. */
 const FORBIDDEN = 'browser-use/desktop';
 
+const BRANDING_REFERENCE_FILES = [
+  '../CONTRIBUTING.md',
+  'tests/visual/review.html',
+  'src/renderer/design/DESIGN_SYSTEM.md',
+  'config/sentry.ts',
+  'src/main/telemetry.ts',
+  'tests/setup/playwright.config.ts',
+  'tests/parity/run-parity.ts',
+  'tests/parity/chrome-baseline.json',
+];
+
+const INHERITED_BRANDING = [
+  'The Browser',
+  'agentic-browser',
+  'browser_use',
+  'phc_F8JMNjW1i2KbGUTaW1unnDdLSPCoyc52SGRU0JecaUh',
+  'x.com/browser_use',
+];
+
 function readIfPresent(rel: string): string | null {
   const full = path.join(appRoot, rel);
   return fs.existsSync(full) ? fs.readFileSync(full, 'utf-8') : null;
@@ -116,5 +135,15 @@ describe('release metadata resolution', () => {
         env: { ...process.env, INPUT_TAG: 'v1.2.3; touch /tmp/pwned' },
       }),
     ).toThrow(/Invalid release tag/);
+  });
+});
+
+describe('inherited branding', () => {
+  it.each(BRANDING_REFERENCE_FILES)('%s has no inherited fork branding', (file) => {
+    const contents = readIfPresent(file);
+    if (contents === null) return;
+    for (const value of INHERITED_BRANDING) {
+      expect(contents).not.toContain(value);
+    }
   });
 });
