@@ -39,14 +39,17 @@ const RELEASE_REFERENCE_FILES = [
 const FORBIDDEN = 'browser-use/desktop';
 
 const BRANDING_REFERENCE_FILES = [
+  '../../.github/workflows/release.yml',
   '../CONTRIBUTING.md',
-  'tests/visual/review.html',
-  'src/renderer/design/DESIGN_SYSTEM.md',
   'config/sentry.ts',
+  'src/main/billing/usage.ts',
+  'src/main/identity/AccountStore.ts',
   'src/main/telemetry.ts',
-  'tests/setup/playwright.config.ts',
-  'tests/parity/run-parity.ts',
+  'src/renderer/design/DESIGN_SYSTEM.md',
   'tests/parity/chrome-baseline.json',
+  'tests/parity/run-parity.ts',
+  'tests/setup/playwright.config.ts',
+  'tests/visual/review.html',
 ];
 
 const INHERITED_BRANDING = [

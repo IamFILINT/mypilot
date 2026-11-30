@@ -162,7 +162,7 @@ function resolveUserDataDir(): string {
     const { app } = require('electron') as typeof import('electron');
     return app.getPath('userData');
   } catch {
-    return path.join(os.tmpdir(), 'agentic-browser');
+    return path.join(os.tmpdir(), 'mypilot');
   }
 }
 

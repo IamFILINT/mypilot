@@ -359,7 +359,7 @@ jobs:
       - name: Upload DMG artifact (backup)
         uses: actions/upload-artifact@v7
         with:
-          name: agentic-browser-${{ github.sha }}
+          name: mypilot-${{ github.sha }}
           path: |
             release-assets/*.dmg
             release-assets/*.zip

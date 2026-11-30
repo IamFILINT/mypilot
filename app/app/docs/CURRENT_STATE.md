@@ -115,10 +115,8 @@ Resolved since the first sweep:
 
 Still open, and both are external rather than code problems:
 
-- **E2E never runs until `BROWSER_USE_FORK_URL` is set.** The repository
-  currently has zero variables and zero secrets. The private browser-use fork
-  is required by the forge `prePackage` staging step, so without it no
-  packaged app can be produced anywhere — CI or locally.
-- **The release pipeline has still never been executed.** Its paths are now
-  correct against the real layout and verified by existence checks, but the
-  first `workflow_dispatch` is the only true test.
+- **E2E depends on a browser-use source checkout.** CI falls back to the
+  public upstream source when `BROWSER_USE_URL` is unset; a private fork can
+  still be supplied through that variable for parity with production builds.
+- **Tag-based prereleases require the prerelease suffix in `package.json`.**
+  Manual `workflow_dispatch` prereleases bypass that version gate.
