@@ -108,7 +108,6 @@ import type { HlEvent } from '../shared/session-schemas';
 import { AccountStore } from './identity/AccountStore';
 import { createOnboardingWindow } from './identity/onboardingWindow';
 import { registerOnboardingHandlers } from './identity/onboardingHandlers';
-import { loadBrowserCodeConfig } from './identity/authStore';
 import { registerApiKeyHandlers } from './settings/apiKeyIpc';
 import { registerConsentHandlers } from './consentIpc';
 import { registerTelemetryHandlers } from './telemetryIpc';
@@ -128,7 +127,7 @@ import {
 } from './startup/cli';
 import { assertString, assertSessionId, assertAttachments, type ValidatedAttachment } from './ipc-validators';
 // Agent loop: CLI subprocess driving the browser harness. Engine is
-// pluggable (claude-code, codex, …) — see src/main/hl/engines/.
+// pluggable (browser-use-agent) — see src/main/hl/engines/.
 import { bootstrapHarness, harnessDir, skillIdToPath, skillMetaFromPath } from './hl/harness';
 import { runEngine, DEFAULT_ENGINE_ID } from './hl/engines';
 import type { EngineRunControl } from './hl/engines/types';
@@ -143,10 +142,6 @@ import {
   stopResourceMonitor,
   type ResourceMonitorContext,
 } from './resourceMonitor';
-// Channels (WhatsApp)
-import { WhatsAppAdapter } from './channels/WhatsAppAdapter';
-import { ChannelRouter } from './channels/ChannelRouter';
-import { registerChannelHandlers, unregisterChannelHandlers } from './channels/ipc';
 // Auto-updater
 import {
   downloadLatestVersion,
@@ -238,27 +233,12 @@ browserPool.setOnInterruptShortcut((sessionId) => {
   return interruptBrowserSessionFromShortcut?.(sessionId) ?? false;
 });
 const accountStore = new AccountStore();
-const whatsAppAdapter = new WhatsAppAdapter();
-const channelRouter = new ChannelRouter(sessionManager, whatsAppAdapter);
 
-type SettingsOpenPayload = {
-  focusBrowserCodeProvider?: string;
-};
-
-function normalizeSettingsOpenPayload(payload: unknown): SettingsOpenPayload | undefined {
-  if (!payload || typeof payload !== 'object') return undefined;
-  const rawProvider = (payload as { focusBrowserCodeProvider?: unknown }).focusBrowserCodeProvider;
-  if (typeof rawProvider !== 'string') return undefined;
-  const providerId = rawProvider.trim();
-  if (!providerId || providerId.length > 80) return undefined;
-  return { focusBrowserCodeProvider: providerId };
-}
-
-function openSettingsInShell(payload?: SettingsOpenPayload): void {
+function openSettingsInShell(): void {
   if (!shellWindow || shellWindow.isDestroyed()) return;
   shellWindow.show();
   shellWindow.focus();
-  shellWindow.webContents.send('open-settings', payload);
+  shellWindow.webContents.send('open-settings');
 }
 
 function restorableResumeUrl(lastUrl: string | null | undefined): string {
@@ -396,14 +376,6 @@ function openShellAndWire(): BrowserWindow {
         }
       })
       .catch(() => {});
-
-    const waAuthDir = path.join(app.getPath('userData'), 'whatsapp-auth');
-    if (fs.existsSync(path.join(waAuthDir, 'creds.json'))) {
-      mainLogger.info('main.whatsapp.autoReconnect', { authDir: waAuthDir });
-      whatsAppAdapter.connect().catch((err) => {
-        mainLogger.warn('main.whatsapp.autoReconnect.failed', { error: (err as Error).message });
-      });
-    }
   });
 
   shellWindow.on('close', (e) => {
@@ -482,52 +454,6 @@ app.whenReady().then(async () => {
   registerTelemetryHandlers();
   registerAppPopupHandlers();
   startSystemThemeWatcher();
-  registerChannelHandlers(channelRouter, whatsAppAdapter);
-  whatsAppAdapter.onStatusChange((status, detail) => {
-    const target = shellWindow ?? onboardingWindow;
-    if (target && !target.isDestroyed()) {
-      target.webContents.send('channel-status', 'whatsapp', status, detail);
-    }
-  });
-  whatsAppAdapter.onQr((dataUrl) => {
-    const target = shellWindow ?? onboardingWindow;
-    if (target && !target.isDestroyed()) {
-      target.webContents.send('whatsapp-qr', dataUrl);
-    }
-  });
-
-  async function stampConfiguredSessionModel(id: string, engineId: string, source: string): Promise<void> {
-    if (engineId !== 'browsercode') return;
-    try {
-      const cfg = await loadBrowserCodeConfig();
-      const model = cfg?.model?.trim();
-      if (!model) {
-        mainLogger.warn('main.sessionModel.missing', {
-          id,
-          engineId,
-          source,
-          providerId: cfg?.providerId ?? null,
-          hasBrowserCodeConfig: Boolean(cfg),
-        });
-        return;
-      }
-      sessionManager.setSessionModel(id, model);
-      mainLogger.info('main.sessionModel.stamped', {
-        id,
-        engineId,
-        source,
-        providerId: cfg?.providerId ?? null,
-        model,
-      });
-    } catch (err) {
-      mainLogger.warn('main.sessionModel.stampFailed', {
-        id,
-        engineId,
-        source,
-        error: (err as Error).message,
-      });
-    }
-  }
 
   // ---------------------------------------------------------------------------
   // Pill IPC handlers
@@ -1084,7 +1010,6 @@ app.whenReady().then(async () => {
     }
 
     const engineId = sessionManager.getSessionEngine(validatedId) ?? DEFAULT_ENGINE_ID;
-    await stampConfiguredSessionModel(validatedId, engineId, source);
     const abortController = sessionManager.resumeSession(validatedId, validatedPrompt, { attachmentTurnIndex });
     if (resumeAttachments.length > 0) {
       mainLogger.info('main.sessions:resume.attachments', { id: validatedId, count: resumeAttachments.length, source });
@@ -1177,7 +1102,6 @@ app.whenReady().then(async () => {
     try {
       const engineId = await assertSessionEngineReady(id);
       mainLogger.info('main.startSessionWithAgent.timing', { id, step: 'enginePreflight', ms: Date.now() - t0, engineId });
-      await stampConfiguredSessionModel(id, engineId, 'start');
 
       const abortController = sessionManager.startSession(id);
       mainLogger.info('main.startSessionWithAgent.timing', { id, step: 'startSession', ms: Date.now() - t0 });
@@ -1244,8 +1168,6 @@ app.whenReady().then(async () => {
       }
     }
   }
-
-  channelRouter.setStartSession(startSessionWithAgent);
 
   const localTaskServer = await createLocalTaskServer({
     userDataPath: app.getPath('userData'),
@@ -1415,7 +1337,6 @@ app.whenReady().then(async () => {
     browserPool.destroy(validatedId, shellWindow ?? undefined);
 
     const engineId = sessionManager.getSessionEngine(validatedId) ?? DEFAULT_ENGINE_ID;
-    await stampConfiguredSessionModel(validatedId, engineId, 'rerun');
     const abortController = sessionManager.rerunSession(validatedId, kickoffOverride);
     const kickoffPrompt = sessionManager.getInitialPrompt(validatedId) ?? session.prompt;
     captureEvent('session_rerun', {
@@ -1997,10 +1918,9 @@ app.whenReady().then(async () => {
   // ---------------------------------------------------------------------------
   // Settings page IPC
   // ---------------------------------------------------------------------------
-  ipcMain.handle('settings:open', (_e, rawPayload?: unknown) => {
-    const payload = normalizeSettingsOpenPayload(rawPayload);
-    mainLogger.info('main.settings:open', { focusBrowserCodeProvider: payload?.focusBrowserCodeProvider });
-    openSettingsInShell(payload);
+  ipcMain.handle('settings:open', () => {
+    mainLogger.info('main.settings:open');
+    openSettingsInShell();
   });
 
   ipcMain.handle('settings:app:get-info', () => {
@@ -2045,10 +1965,9 @@ app.whenReady().then(async () => {
     hidePill();
   });
 
-  ipcMain.handle('pill:open-settings', (_e, rawPayload?: unknown) => {
-    const payload = normalizeSettingsOpenPayload(rawPayload);
-    mainLogger.info('main.pill:open-settings', { focusBrowserCodeProvider: payload?.focusBrowserCodeProvider });
-    openSettingsInShell(payload);
+  ipcMain.handle('pill:open-settings', () => {
+    mainLogger.info('main.pill:open-settings');
+    openSettingsInShell();
     hidePill();
   });
 
@@ -2111,9 +2030,6 @@ app.whenReady().then(async () => {
     browserPool.destroyAll(shellWindow ?? undefined);
     stopResourceMonitor();
     sessionManager.destroy();
-    whatsAppAdapter.disconnect().catch(() => {});
-    channelRouter.destroy();
-    unregisterChannelHandlers();
   });
 
   app.on('will-quit', () => {

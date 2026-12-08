@@ -7,46 +7,33 @@ import { OnboardingApp } from '../../../src/renderer/onboarding/OnboardingApp';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-type OnboardingApi = Window['onboardingAPI'];
-type InstallResult = Awaited<ReturnType<OnboardingApi['installEngine']>>;
+interface TestOnboardingApi {
+  saveOpenAIKey: ReturnType<typeof vi.fn>;
+  testOpenAIKey: ReturnType<typeof vi.fn>;
+  requestNotifications: ReturnType<typeof vi.fn>;
+  setTelemetryConsent: ReturnType<typeof vi.fn>;
+  complete: ReturnType<typeof vi.fn>;
+  getState: ReturnType<typeof vi.fn>;
+  setStep: ReturnType<typeof vi.fn>;
+  [key: string]: unknown;
+}
 
-function installOnboardingApi(overrides: Partial<OnboardingApi> = {}): OnboardingApi {
-  const api = {
-    detectChromeProfiles: vi.fn(async () => []),
-    importChromeProfileCookies: vi.fn(),
-    listSessionCookies: vi.fn(async () => []),
-    getChromeProfileSyncs: vi.fn(async () => ({})),
-    saveApiKey: vi.fn(async () => undefined),
-    testApiKey: vi.fn(async () => ({ success: true })),
+function installOnboardingApi(overrides: Partial<TestOnboardingApi> = {}): TestOnboardingApi {
+  const api: TestOnboardingApi = {
     saveOpenAIKey: vi.fn(async () => undefined),
     testOpenAIKey: vi.fn(async () => ({ success: true })),
-    detectClaudeCode: vi.fn(async () => ({
-      available: true,
-      installed: false,
-      authed: false,
-      version: null,
-      subscriptionType: null,
-    })),
-    useClaudeCode: vi.fn(async () => ({ subscriptionType: null })),
-    runClaudeLogin: vi.fn(async () => ({ ok: true })),
-    openClaudeLoginTerminal: vi.fn(async () => ({ opened: true })),
-    detectCodex: vi.fn(async () => ({
-      available: true,
-      installed: false,
-      authed: false,
-      version: null,
-    })),
-    useCodex: vi.fn(async () => ({ ok: true })),
-    openCodexLoginTerminal: vi.fn(async () => ({ opened: true })),
-    installEngine: vi.fn(async () => ({
-      opened: true,
-      completed: true,
-      installed: { installed: false },
-    })),
-    openExternal: vi.fn(async () => ({ opened: true })),
     requestNotifications: vi.fn(async () => ({ supported: true })),
-    platform: 'darwin',
+    setTelemetryConsent: vi.fn(async (telemetry: boolean) => ({
+      telemetry,
+      telemetryUpdatedAt: null,
+      version: 1,
+    })),
+    complete: vi.fn(async () => undefined),
+    getState: vi.fn(async () => ({ lastStep: null })),
+    setStep: vi.fn(async () => undefined),
+    getConsent: vi.fn(async () => ({ telemetry: false, telemetryUpdatedAt: null, version: 1 })),
     getPlatform: vi.fn(async () => 'darwin'),
+    platform: 'darwin',
     listenShortcut: vi.fn(async () => ({ ok: true, accelerator: 'CommandOrControl+Alt+Space' })),
     setShortcut: vi.fn(async (accelerator: string) => ({ ok: true, accelerator })),
     triggerShortcut: vi.fn(async () => ({ ok: true })),
@@ -54,21 +41,10 @@ function installOnboardingApi(overrides: Partial<OnboardingApi> = {}): Onboardin
     onTaskSubmitted: vi.fn(() => () => undefined),
     onPillShown: vi.fn(() => () => undefined),
     onPillHidden: vi.fn(() => () => undefined),
-    getConsent: vi.fn(async () => ({ telemetry: false, telemetryUpdatedAt: null, version: 1 })),
-    setTelemetryConsent: vi.fn(async (telemetry: boolean) => ({ telemetry, telemetryUpdatedAt: null, version: 1 })),
     capture: vi.fn(),
-    complete: vi.fn(async () => undefined),
-    getState: vi.fn(async () => ({ lastStep: 'apikey' })),
-    setStep: vi.fn(async () => undefined),
-    whatsapp: {
-      connect: vi.fn(async () => ({ status: 'connected' })),
-      disconnect: vi.fn(async () => ({ status: 'disconnected' })),
-      status: vi.fn(async () => ({ status: 'disconnected', identity: null })),
-    },
-    onWhatsappQr: vi.fn(() => () => undefined),
-    onChannelStatus: vi.fn(() => () => undefined),
+    openExternal: vi.fn(async () => ({ opened: true })),
     ...overrides,
-  } satisfies OnboardingApi;
+  };
 
   Object.defineProperty(window, 'onboardingAPI', {
     configurable: true,
@@ -88,7 +64,7 @@ function renderOnboarding(): { container: HTMLDivElement; root: Root } {
   return { container, root };
 }
 
-async function flush(times = 4): Promise<void> {
+async function flush(times = 6): Promise<void> {
   await act(async () => {
     for (let i = 0; i < times; i++) await Promise.resolve();
   });
@@ -102,65 +78,141 @@ function buttonByText(container: HTMLElement, text: string): HTMLButtonElement {
   return button;
 }
 
-function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((innerResolve) => {
-    resolve = innerResolve;
-  });
-  return { promise, resolve };
-}
-
-describe('OnboardingApp provider installs', () => {
+describe('OnboardingApp simplified BYOK flow', () => {
   afterEach(() => {
     document.body.innerHTML = '';
     vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
-  it('keeps each install button pending independently when provider installs overlap', async () => {
-    const claudeInstall = deferred<InstallResult>();
-    const codexInstall = deferred<InstallResult>();
-    const api = installOnboardingApi({
-      installEngine: vi.fn((engineId: 'claude-code' | 'codex') => (
-        engineId === 'claude-code' ? claudeInstall.promise : codexInstall.promise
-      )),
-    });
+  it('shows the intro step by default', async () => {
+    installOnboardingApi();
     const { container, root } = renderOnboarding();
-
-    await flush();
-    expect(container.textContent).toContain('Vendor setup');
-
-    act(() => {
-      buttonByText(container, 'Install Claude Code').click();
-    });
     await flush();
 
-    expect(buttonByText(container, 'Installing Claude Code').disabled).toBe(true);
-    expect(buttonByText(container, 'Install Codex CLI').disabled).toBe(false);
-
-    act(() => {
-      buttonByText(container, 'Install Codex CLI').click();
-    });
-    await flush();
-
-    expect(api.installEngine).toHaveBeenCalledTimes(2);
-    expect(api.installEngine).toHaveBeenNthCalledWith(1, 'claude-code');
-    expect(api.installEngine).toHaveBeenNthCalledWith(2, 'codex');
-    expect(buttonByText(container, 'Installing Claude Code').disabled).toBe(true);
-    expect(buttonByText(container, 'Installing Codex').disabled).toBe(true);
-
+    expect(container.textContent).toContain('MyPilot');
+    expect(container.textContent).toContain('Run AI agents that browse the web');
+    expect(buttonByText(container, 'Get started')).toBeTruthy();
     act(() => root.unmount());
   });
 
-  it('describes the Codex install button as an automatic background installer', async () => {
+  it('moves to apikey when Get started is clicked', async () => {
     installOnboardingApi();
     const { container, root } = renderOnboarding();
-
     await flush();
-    const codexButton = buttonByText(container, 'Install Codex CLI');
 
-    expect(codexButton.textContent).toContain('Runs the installer in the background. We\u2019ll detect it when it finishes.');
-    expect(codexButton.textContent).not.toContain('npm i -g @openai/codex');
+    act(() => { buttonByText(container, 'Get started').click(); });
+    await flush();
 
+    expect(container.textContent).toContain('OpenAI API key');
+    expect(container.textContent).toContain('Add your OpenAI API key');
+    expect(buttonByText(container, 'Save & Continue').disabled).toBe(true);
+    expect(buttonByText(container, 'Test Key').disabled).toBe(true);
+    act(() => root.unmount());
+  });
+
+  it('tests and saves the OpenAI key, then moves to notifications', async () => {
+    const api = installOnboardingApi();
+    const { container, root } = renderOnboarding();
+    await flush();
+
+    act(() => { buttonByText(container, 'Get started').click(); });
+    await flush();
+
+    const input = container.querySelector<HTMLInputElement>('.apikey-input');
+    if (!input) throw new Error('Missing API key input');
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+      setter?.call(input, 'sk-test-key-1234');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await flush();
+
+    act(() => { buttonByText(container, 'Test Key').click(); });
+    await flush();
+    await flush();
+
+    expect(api.testOpenAIKey).toHaveBeenCalledWith('sk-test-key-1234');
+    expect(container.textContent).toContain('API key is valid');
+
+    act(() => { buttonByText(container, 'Save & Continue').click(); });
+    await flush();
+
+    expect(api.saveOpenAIKey).toHaveBeenCalledWith('sk-test-key-1234');
+    expect(container.textContent).toContain('Preferences');
+    act(() => root.unmount());
+  });
+
+  it('shows an error toast when testing an invalid key', async () => {
+    installOnboardingApi({
+      testOpenAIKey: vi.fn(async () => ({ success: false, error: 'Invalid OpenAI key' })),
+    });
+    const { container, root } = renderOnboarding();
+    await flush();
+
+    act(() => { buttonByText(container, 'Get started').click(); });
+    await flush();
+
+    const input = container.querySelector<HTMLInputElement>('.apikey-input');
+    if (!input) throw new Error('Missing API key input');
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+      setter?.call(input, 'sk-bad-key');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await flush();
+
+    act(() => { buttonByText(container, 'Test Key').click(); });
+    await flush();
+    await flush();
+
+    expect(container.textContent).toContain('Invalid OpenAI key');
+    act(() => root.unmount());
+  });
+
+  it('continues from notifications to shortcut and saves telemetry consent', async () => {
+    const api = installOnboardingApi({
+      getState: vi.fn(async () => ({ lastStep: 'notifications' })),
+    });
+    const { container, root } = renderOnboarding();
+    await flush();
+
+    expect(container.textContent).toContain('Preferences');
+    act(() => { buttonByText(container, 'Enable').click(); });
+    await flush();
+    expect(api.requestNotifications).toHaveBeenCalled();
+
+    act(() => { buttonByText(container, 'Continue').click(); });
+    await flush();
+
+    expect(api.setTelemetryConsent).toHaveBeenCalledWith(false);
+    expect(container.textContent).toContain('Set up your global shortcut');
+    act(() => root.unmount());
+  });
+
+  it('finishes onboarding from the shortcut step', async () => {
+    const api = installOnboardingApi({
+      getState: vi.fn(async () => ({ lastStep: 'shortcut' })),
+    });
+    const { container, root } = renderOnboarding();
+    await flush();
+
+    act(() => { buttonByText(container, 'Skip').click(); });
+    await flush();
+
+    expect(api.complete).toHaveBeenCalledWith({ initialHubView: 'dashboard' });
+    act(() => root.unmount());
+  });
+
+  it('persists step changes after hydration', async () => {
+    const api = installOnboardingApi();
+    const { container, root } = renderOnboarding();
+    await flush();
+
+    expect(api.setStep).toHaveBeenCalledWith('intro');
+    act(() => { buttonByText(container, 'Get started').click(); });
+    await flush();
+    expect(api.setStep).toHaveBeenLastCalledWith('apikey');
     act(() => root.unmount());
   });
 });

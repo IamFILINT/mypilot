@@ -68,19 +68,6 @@ export type AuthSessionResponse = z.infer<typeof AuthSessionResponseSchema>;
 
 // ── provisioning ────────────────────────────────────────────────────────────
 
-export const ProvisionRequestSchema = z.object({
-  rotate: z.boolean().optional(),
-});
-export type ProvisionRequest = z.infer<typeof ProvisionRequestSchema>;
-
-export const ProvisionResponseSchema = z.object({
-  routerUrl: z.url(),
-  routerToken: z.string().min(1),
-  label: z.string().min(1),
-  provisionedAt: z.iso.datetime(),
-});
-export type ProvisionResponse = z.infer<typeof ProvisionResponseSchema>;
-
 // ── quota ───────────────────────────────────────────────────────────────────
 
 export const PlanSchema = z.object({

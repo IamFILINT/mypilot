@@ -1,8 +1,8 @@
 /**
  * Streaming `html` / `htmlview` / `options` / `ask` fenced-code-block extractor.
  *
- * Agents (claude-code, codex, browsercode/opencode) stream their output as
- * many small text deltas. When the model emits a fenced block like:
+ * Agents stream their output as many small text deltas. When the model
+ * emits a fenced block like:
  *
  *     ```html
  *     <div class="plan">…</div>
@@ -91,10 +91,9 @@ export interface AskOption {
 }
 
 /**
- * One question inside an `ask` form. Mirrors the shape Claude Code's
- * native AskUserQuestion tool uses — that schema is well-designed and
- * familiar to agents, so we keep it verbatim except that this is OUR
- * channel (works for codex / opencode too via the skill).
+ * One question inside an `ask` form. Mirrors the shape agents' native
+ * question tools use — that schema is well-designed and familiar to
+ * agents, so we keep it verbatim except that this is OUR channel.
  */
 export interface AskQuestion {
   question: string;

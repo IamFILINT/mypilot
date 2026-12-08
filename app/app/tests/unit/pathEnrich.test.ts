@@ -21,7 +21,7 @@ describe('pathEnrich', () => {
     const parts = result.split(';');
     expect(parts.slice(0, 2)).toEqual(['C:\\Windows\\System32', 'C:\\Tools']);
     expect(parts).toContain('C:\\Users\\Ada\\AppData\\Roaming\\npm');
-    expect(parts).toContain('C:\\Users\\Ada\\.bcode\\bin');
+    expect(parts).not.toContain('C:\\Users\\Ada\\.bcode\\bin');
     expect(parts).toContain('C:\\Users\\Ada\\.cargo\\bin');
     expect(parts).toContain('C:\\Users\\Ada\\AppData\\Local\\Microsoft\\WindowsApps');
     expect(parts).toContain('C:\\Users\\Ada\\scoop\\shims');
@@ -110,13 +110,13 @@ describe('pathEnrich', () => {
   });
 
   it('routes macOS/Linux CLI launches through a PATH-enriched env without a shell', () => {
-    const spec = resolveCliLaunch('codex', ['--version'], {
+    const spec = resolveCliLaunch('bu-sidecar', ['--version'], {
       platform: 'linux',
       homedir: '/home/ada',
       env: { PATH: '/usr/bin' },
     });
 
-    expect(spec.command).toBe('codex');
+    expect(spec.command).toBe('bu-sidecar');
     expect(spec.args).toEqual(['--version']);
     expect(spec.viaCmdShell).toBe(false);
     expect(spec.spawnOptions).toEqual({});
@@ -130,11 +130,11 @@ describe('pathEnrich', () => {
 
   it('routes Windows CLI launches through the same PATH enrichment and shim resolver', () => {
     vi.spyOn(fs, 'statSync').mockImplementation((candidate) => ({
-      isFile: () => String(candidate).endsWith('codex.cmd'),
+      isFile: () => String(candidate).endsWith('bu-sidecar.cmd'),
       isDirectory: () => false,
     }) as fs.Stats);
 
-    const spec = resolveCliLaunch('codex', ['login'], {
+    const spec = resolveCliLaunch('bu-sidecar', ['login'], {
       platform: 'win32',
       homedir: 'C:\\Users\\Ada',
       env: {
@@ -146,7 +146,7 @@ describe('pathEnrich', () => {
 
     expect(spec.command).toBe('C:\\Windows\\System32\\cmd.exe');
     expect(spec.args.slice(0, 3)).toEqual(['/d', '/s', '/c']);
-    expect(spec.args[3]).toContain('codex.cmd');
+    expect(spec.args[3]).toContain('bu-sidecar.cmd');
     expect(spec.args[3]).toContain('login');
     expect(spec.env.PATH?.split(';')).toContain('C:\\Users\\Ada\\AppData\\Roaming\\npm');
     expect(spec.env.PATH?.split(';')).toContain('C:\\Users\\Ada\\.volta\\bin');

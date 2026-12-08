@@ -12,7 +12,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { engineLogger } from '../../logger';
-import { resolveAuth, loadOpenAIKey, loadClaudeSubscriptionType, loadBrowserCodeConfig, loadRouterConfig } from '../../identity/authStore';
+import { loadOpenAIKey } from '../../identity/authStore';
 import { helpersPath, skillPath, skillMetaFromPath as resolveSkillMetaFromPath } from '../harness';
 import { get as getAdapter } from './registry';
 import { sanitizedChildEnv } from './childEnv';
@@ -156,45 +156,17 @@ export async function runEngine(opts: RunEngineOptions): Promise<void> {
     }
   }
 
-  // 3. Resolve auth. Per-engine keychain slots: Claude reads the Anthropic
-  //    key via resolveAuth(), Codex reads its OpenAI slot. Each adapter gets
-  //    the key appropriate to its provider so we can't accidentally send an
-  //    Anthropic key to OpenAI (or vice versa).
+  // 3. Resolve auth. Browser Use runs BYOK against OpenAI; adapter gets the
+  //    key from its saved keychain slot.
   let savedApiKey: string | undefined;
-  let providerId: string | undefined;
   // Session-sticky model (stamped via onModelResolved on prior runs), so
-  // resume/rerun/follow-up reuse the model that actually ran. Per-engine
-  // config below may override it; otherwise adapters fall back to env
-  // defaults. The router engine has no configured-model store, so it keeps
-  // the session value.
+  // resume/rerun/follow-up reuse the model that actually ran.
   let model: string | undefined = opts.model;
-  let routerUrl: string | undefined;
   let cliAuthed = false;
   try {
-    if (adapter.id === 'codex') {
-      const k = await loadOpenAIKey();
-      if (k) savedApiKey = k;
-      cliAuthed = (await adapter.probeAuthed()).authed;
-    } else if (adapter.id === 'browsercode') {
-      const cfg = await loadBrowserCodeConfig();
-      if (cfg?.apiKey) savedApiKey = cfg.apiKey;
-      if (cfg?.providerId) providerId = cfg.providerId;
-      if (cfg?.model) model = cfg.model;
-      // BrowserCode is configured exclusively through provider API keys in
-      // Settings. Do not classify a saved provider key as CLI-managed OAuth.
-      cliAuthed = false;
-    } else if (adapter.id === 'browser-use-agent') {
-      // Router-billed engine: the saved key is the operator's one-api router
-      // token, never a raw provider key. No CLI-managed OAuth exists.
-      const router = await loadRouterConfig();
-      if (router?.token) savedApiKey = router.token;
-      if (router?.url) routerUrl = router.url;
-      cliAuthed = false;
-    } else {
-      const auth = await resolveAuth();
-      if (auth?.type === 'apiKey') savedApiKey = auth.value;
-      cliAuthed = (await adapter.probeAuthed()).authed;
-    }
+    const apiKey = await loadOpenAIKey();
+    if (apiKey) savedApiKey = apiKey;
+    cliAuthed = false;
   } catch (err) {
     engineLogger.warn('engines.run.auth.resolveFailed', { error: (err as Error).message });
   }
@@ -230,16 +202,8 @@ export async function runEngine(opts: RunEngineOptions): Promise<void> {
     : chosen === 'none' ? null : chosen;
   let resolvedSubType: string | null = null;
   if (resolvedAuthMode === 'subscription') {
-    if (adapter.id === 'codex') {
-      // Codex CLI does not expose Plus vs Pro locally; use a generic label.
-      resolvedSubType = 'chatgpt';
-    } else {
-      try {
-        resolvedSubType = await loadClaudeSubscriptionType();
-      } catch (err) {
-        engineLogger.warn('engines.run.subType.loadFailed', { error: (err as Error).message });
-      }
-    }
+    // Browser Use does not expose Plus vs Pro locally; use a generic label.
+    resolvedSubType = 'openai';
   }
   engineLogger.info('session.auth.resolved', {
     sessionId: opts.sessionId,
@@ -257,7 +221,6 @@ export async function runEngine(opts: RunEngineOptions): Promise<void> {
       engineId: adapter.id,
       model,
       source: 'config',
-      providerId,
     });
     try { opts.onModelResolved({ model, source: 'config' }); }
     catch (err) { engineLogger.warn('engines.run.onModelResolved.threw', { source: 'config', error: (err as Error).message }); }
@@ -272,8 +235,6 @@ export async function runEngine(opts: RunEngineOptions): Promise<void> {
     cdpPort: opts.cdpPort,
     resumeSessionId: opts.resumeSessionId,
     savedApiKey,
-    routerUrl,
-    providerId,
     model,
     attachmentRefs,
   };
@@ -290,7 +251,6 @@ export async function runEngine(opts: RunEngineOptions): Promise<void> {
     cdpPort: opts.cdpPort,
     hasResume: !!opts.resumeSessionId,
     attachmentCount: attachmentRefs.length,
-    providerId,
     model,
     authSource: savedApiKey ? 'savedApiKey' : 'cliManaged',
     // Args can contain the full task prompt (Claude takes it on argv), so log
@@ -298,10 +258,8 @@ export async function runEngine(opts: RunEngineOptions): Promise<void> {
     argCount: args.length,
     argFlags: args.filter((a) => a.startsWith('-')).slice(0, 20),
     envAuthFlags: {
-      ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY ? `set(${env.ANTHROPIC_API_KEY.length}ch)` : 'unset',
-      ANTHROPIC_AUTH_TOKEN: env.ANTHROPIC_AUTH_TOKEN ? 'set' : 'unset',
-      CLAUDE_CODE_USE_BEDROCK: env.CLAUDE_CODE_USE_BEDROCK ?? 'unset',
-      CLAUDE_CODE_USE_VERTEX: env.CLAUDE_CODE_USE_VERTEX ?? 'unset',
+      BU_LLM_API_KEY: env.BU_LLM_API_KEY ? `set(${env.BU_LLM_API_KEY.length}ch)` : 'unset',
+      BU_LLM_BASE_URL: env.BU_LLM_BASE_URL ?? 'unset',
     },
   });
 
@@ -712,7 +670,6 @@ export async function runEngine(opts: RunEngineOptions): Promise<void> {
             engineId: adapter.id,
             model: parseCtx.currentModel,
             source: 'engine',
-            providerId,
           });
           try { opts.onModelResolved({ model: parseCtx.currentModel, source: 'engine' }); }
           catch (err) { engineLogger.warn('engines.run.onModelResolved.threw', { source: 'engine', error: (err as Error).message }); }

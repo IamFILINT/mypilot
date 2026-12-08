@@ -20,7 +20,6 @@ import { useSessionsBridge } from './state/useSessionsBridge';
 type ViewMode = 'dashboard' | 'grid' | 'chat' | 'settings';
 type SettingsOpenPayload = {
   sectionId?: SettingsSectionId;
-  focusBrowserCodeProvider?: string;
 };
 
 let sessionCounter = MOCK_SESSIONS.length + 1;
@@ -146,8 +145,7 @@ export function HubApp(): React.ReactElement {
     settingsRequestIdRef.current += 1;
     setSettingsIntent({
       requestId: settingsRequestIdRef.current,
-      sectionId: payload?.sectionId ?? (payload?.focusBrowserCodeProvider ? 'settings-model-providers' : undefined),
-      focusBrowserCodeProvider: payload?.focusBrowserCodeProvider,
+      sectionId: payload?.sectionId,
     });
     setViewMode('settings');
   }, [setViewMode]);

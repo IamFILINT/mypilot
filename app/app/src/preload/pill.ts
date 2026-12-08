@@ -274,30 +274,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.invoke('sessions:engine-install', engineId),
   },
   settings: {
-    open: (payload?: { focusBrowserCodeProvider?: string }): Promise<void> => {
-      log.info('preload.pill.electronAPI.settings.open', { focusBrowserCodeProvider: payload?.focusBrowserCodeProvider });
-      return ipcRenderer.invoke('pill:open-settings', payload);
-    },
-    browserCode: {
-      getStatus: (): Promise<{
-        keys: Record<string, { masked: string; lastModel?: string }>;
-        active: string | null;
-        installed?: { installed: boolean; version?: string; error?: string };
-        providers: Array<{
-          id: string;
-          name: string;
-          defaultModel: string;
-          models: Array<{ id: string; label: string }>;
-        }>;
-      }> => ipcRenderer.invoke('settings:browsercode:get-status'),
-      save: (payload: { providerId: string; apiKey: string; lastModel?: string }): Promise<void> =>
-        ipcRenderer.invoke('settings:browsercode:save', payload),
-      test: (payload: { providerId: string; apiKey: string; model?: string }): Promise<{ success: boolean; error?: string }> =>
-        ipcRenderer.invoke('settings:browsercode:test', payload),
-      delete: (payload?: { providerId?: string }): Promise<void> =>
-        ipcRenderer.invoke('settings:browsercode:delete', payload),
-      setActive: (payload: { providerId: string }): Promise<void> =>
-        ipcRenderer.invoke('settings:browsercode:set-active', payload),
+    open: (): Promise<void> => {
+      log.info('preload.pill.electronAPI.settings.open', { message: 'Invoking pill:open-settings' });
+      return ipcRenderer.invoke('pill:open-settings');
     },
     theme: {
       get: (): Promise<{ mode: 'light' | 'dark' | 'system'; resolved: 'light' | 'dark' }> =>

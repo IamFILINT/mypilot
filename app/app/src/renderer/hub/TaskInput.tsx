@@ -13,9 +13,7 @@ import { EnginePicker, EngineLogo } from './EnginePicker';
 import { AttachmentList, type AttachmentItem } from './chat-v2/Attachments';
 
 const ENGINE_DISPLAY_NAMES: Record<string, string> = {
-  'claude-code': 'Claude Code',
-  codex: 'Codex',
-  browsercode: 'BrowserCode',
+  'browser-use-agent': 'MyPilot Agent',
 };
 import {
   classifyAttachmentMime,
@@ -52,7 +50,7 @@ interface TaskInputProps {
 }
 
 const ENGINE_STORAGE_KEY = 'hub.selectedEngine';
-const DEFAULT_ENGINE = 'claude-code';
+const DEFAULT_ENGINE = 'browser-use-agent';
 
 function loadStoredEngine(): string {
   try {

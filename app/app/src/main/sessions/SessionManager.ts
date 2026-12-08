@@ -714,15 +714,6 @@ export class SessionManager extends EventEmitter {
     return this.engineSessionIds.get(id);
   }
 
-  /** Back-compat wrappers for older call sites. */
-  setClaudeSessionId(id: string, claudeSessionId: string): void {
-    this.setEngineSessionId(id, claudeSessionId);
-  }
-
-  getClaudeSessionId(id: string): string | undefined {
-    return this.getEngineSessionId(id);
-  }
-
   /** Record the engine id chosen for this session. Also stamps
    *  `session.engine` so every future snapshot carries the provider id to the
    *  renderer for header icon rendering. */
