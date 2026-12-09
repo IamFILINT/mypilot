@@ -99,7 +99,7 @@ interface LaunchResult {
 
 async function launchFresh(): Promise<LaunchResult> {
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'golden-path-'));
-  log(`Launching fresh (no account.json), userDataDir=${userDataDir}`);
+  log(`Launching fresh (onboarding not completed), userDataDir=${userDataDir}`);
 
   // NOTE: Do NOT pass executablePath here. When executablePath is set,
   // Playwright skips injecting its `-r <loader>` arg into Electron, which
@@ -206,11 +206,17 @@ test.describe('Golden Path', () => {
 
     // The onboarding window must be present (URL matches or we got any window)
     // Soft-pass if onboarding renderer fails to load (ERR_FILE_NOT_FOUND) but
-    // the window still exists — we confirm by checking the account.json is absent
+    // the window still exists — we confirm onboarding has not been completed.
+    // Note: the onboarding renderer persists `last_onboarding_step` on mount, so
+    // account.json legitimately exists before completion; the gate is the absence
+    // of `onboarding_completed_at`, not the absence of the file itself.
     const accountJsonPath = path.join(userDataDir, 'account.json');
-    expect(fs.existsSync(accountJsonPath)).toBe(false);
+    const account = fs.existsSync(accountJsonPath)
+      ? (JSON.parse(fs.readFileSync(accountJsonPath, 'utf-8')) as { onboarding_completed_at?: string })
+      : {};
+    expect(account.onboarding_completed_at).toBeUndefined();
 
-    log('Onboarding gate confirmed: no account.json on fresh launch');
+    log('Onboarding gate confirmed: onboarding not completed on fresh launch');
   });
 
   // ---------------------------------------------------------------------------
