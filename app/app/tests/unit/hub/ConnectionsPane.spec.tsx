@@ -13,6 +13,11 @@ interface OpenAiStatus {
   masked?: string;
 }
 
+function setInputValue(input: HTMLInputElement, value: string): void {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+  setter?.call(input, value);
+}
+
 function installElectronApi(overrides?: {
   initialStatus?: OpenAiStatus;
   testResult?: { success?: boolean; error?: string };
@@ -32,7 +37,7 @@ function installElectronApi(overrides?: {
     currentStatus = { present: true, masked: `sk-****${key.slice(-4)}` };
     return { success: true };
   });
-  const test = vi.fn(async (key: string) => {
+  const test = vi.fn(async () => {
     if (overrides?.testError) throw new Error(overrides.testError);
     if (overrides?.testResult) return overrides.testResult;
     return { success: true };
@@ -46,11 +51,11 @@ function installElectronApi(overrides?: {
   Object.defineProperty(window, 'electronAPI', {
     configurable: true,
     value: {
-      onboarding: {
-        detectChromeProfiles: vi.fn(async () => []),
-        importChromeProfileCookies: vi.fn(async () => ({ ok: true })),
-        listSessionCookies: vi.fn(async () => []),
-        getChromeProfileSyncs: vi.fn(async () => ({})),
+      chromeImport: {
+        detectProfiles: vi.fn(async () => []),
+        importCookies: vi.fn(async () => ({ ok: true })),
+        listCookies: vi.fn(async () => []),
+        getSyncs: vi.fn(async () => ({})),
       },
       settings: {
         openaiKey: {
@@ -142,7 +147,7 @@ describe('ConnectionsPane (shared default + optional BYOK)', () => {
     const input = container.querySelector<HTMLInputElement>('.apikey-input');
     if (!input) throw new Error('Missing input');
     act(() => {
-      input.value = 'sk-test-key-1234';
+      setInputValue(input, 'sk-test-key-1234');
       input.dispatchEvent(new Event('input', { bubbles: true }));
     });
     await flush();
@@ -172,7 +177,7 @@ describe('ConnectionsPane (shared default + optional BYOK)', () => {
     const input = container.querySelector<HTMLInputElement>('.apikey-input');
     if (!input) throw new Error('Missing input');
     act(() => {
-      input.value = 'sk-bad-key';
+      setInputValue(input, 'sk-bad-key');
       input.dispatchEvent(new Event('input', { bubbles: true }));
     });
     await flush();
@@ -215,7 +220,7 @@ describe('ConnectionsPane (shared default + optional BYOK)', () => {
     const input = container.querySelector<HTMLInputElement>('.apikey-input');
     if (!input) throw new Error('Missing input');
     act(() => {
-      input.value = 'sk-something';
+      setInputValue(input, 'sk-something');
       input.dispatchEvent(new Event('input', { bubbles: true }));
     });
     await flush();

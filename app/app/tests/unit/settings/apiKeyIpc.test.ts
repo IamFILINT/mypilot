@@ -1,4 +1,3 @@
-import { ipcMain } from 'electron';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('../../../src/main/logger', () => ({

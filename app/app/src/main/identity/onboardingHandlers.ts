@@ -40,6 +40,9 @@ export function registerOnboardingHandlers(deps: OnboardingHandlerDeps): void {
 
   ipcMain.handle('onboarding:save-openai-key', async (_event, key: string) => {
     const validated = assertString(key, 'key', 500);
+    if (!validated) {
+      throw new Error('API key cannot be empty');
+    }
     mainLogger.info('onboardingHandlers.saveOpenAIKey', { keyLength: validated.length });
     try {
       await authSaveOpenAIKey(validated);

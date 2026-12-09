@@ -233,10 +233,6 @@ describe('runEngine harness watcher', () => {
   });
 
   test('watcher pauses/resumes and sees child exit', async () => {
-    let resolvePause: (value: void) => void;
-    const pausePromise = new Promise<void>((resolve) => { resolvePause = resolve; });
-    let pauseSignaled = false;
-
     const engineId = registerFakeEngine(
       "console.log(JSON.stringify({ type: 'done', summary: 'ok' }));",
       (line) => {
