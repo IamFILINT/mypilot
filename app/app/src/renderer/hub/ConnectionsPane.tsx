@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { CookieBrowser, type CookieBrowserApi } from '../shared/CookieBrowser';
 import { useToast } from '@/renderer/components/base/Toast';
+import { DEFAULT_LLM_BASE_URL, DEFAULT_LLM_MODEL } from '../../shared/llmDefaults';
 
 interface OpenAiStatus {
   present: boolean;
@@ -112,11 +113,30 @@ export function ConnectionsPane({
         aria-labelledby="connections-title"
       >
         <h2 id="connections-title" className="connections-pane__section-title">
-          OpenAI API key
+          AI connection
         </h2>
         <p className="connections-pane__section-desc">
-          Add your OpenAI API key. It is stored locally in the system keychain and used only by MyPilot Agent.
+          MyPilot Agent works out of the box with a shared public endpoint. Add your own OpenAI-compatible API key to use your own account.
         </p>
+
+        <div className="conn-card conn-card--default">
+          <div className="conn-card__logo">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+              <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="1.5" />
+            </svg>
+          </div>
+          <div className="conn-card__body">
+            <div className="conn-card__header">
+              <span className="conn-card__name">Shared endpoint</span>
+              <span className="conn-card__dot conn-card__dot--connected" />
+            </div>
+            <div className="conn-card__status">
+              <span className="conn-card__masked">
+                {DEFAULT_LLM_BASE_URL.replace(/^https?:\/\//, '')} · {DEFAULT_LLM_MODEL}
+              </span>
+            </div>
+          </div>
+        </div>
 
         <div className="conn-card">
           <div className="conn-card__logo">
@@ -126,14 +146,14 @@ export function ConnectionsPane({
           </div>
           <div className="conn-card__body">
             <div className="conn-card__header">
-              <span className="conn-card__name">OpenAI</span>
+              <span className="conn-card__name">Your API key (optional)</span>
               <span className={`conn-card__dot ${!openaiLoaded ? 'conn-card__dot--connecting' : openaiStatus.present ? 'conn-card__dot--connected' : 'conn-card__dot--disconnected'}`} />
             </div>
 
             {!openaiEditing && !openaiStatus.present && (
               <div className="conn-card__actions">
                 <button
-                  className="btn btn-primary"
+                  className="btn btn-secondary"
                   onClick={startOpenaiEdit}
                 >
                   Add API key

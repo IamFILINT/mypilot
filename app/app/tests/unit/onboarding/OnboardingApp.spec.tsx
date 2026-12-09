@@ -104,10 +104,29 @@ describe('OnboardingApp simplified BYOK flow', () => {
     act(() => { buttonByText(container, 'Get started').click(); });
     await flush();
 
-    expect(container.textContent).toContain('OpenAI API key');
-    expect(container.textContent).toContain('Add your OpenAI API key');
-    expect(buttonByText(container, 'Save & Continue').disabled).toBe(true);
+    expect(container.textContent).toContain('Connect your AI');
+    expect(container.textContent).toContain('shared public endpoint');
+    expect(container.textContent).toContain('Using shared endpoint');
+    expect(container.textContent).toContain('Or bring your own key (optional)');
+    expect(buttonByText(container, 'Continue').disabled).toBe(false);
     expect(buttonByText(container, 'Test Key').disabled).toBe(true);
+    act(() => root.unmount());
+  });
+
+  it('continues without a key when the user skips BYOK', async () => {
+    const api = installOnboardingApi();
+    const { container, root } = renderOnboarding();
+    await flush();
+
+    act(() => { buttonByText(container, 'Get started').click(); });
+    await flush();
+
+    act(() => { buttonByText(container, 'Continue').click(); });
+    await flush();
+
+    expect(api.saveOpenAIKey).not.toHaveBeenCalled();
+    expect(api.capture).toHaveBeenCalledWith('onboarding_provider_selected', { provider: 'shared-default' });
+    expect(container.textContent).toContain('Preferences');
     act(() => root.unmount());
   });
 
@@ -139,6 +158,7 @@ describe('OnboardingApp simplified BYOK flow', () => {
     await flush();
 
     expect(api.saveOpenAIKey).toHaveBeenCalledWith('sk-test-key-1234');
+    expect(api.capture).toHaveBeenCalledWith('onboarding_provider_selected', { provider: 'openai-key' });
     expect(container.textContent).toContain('Preferences');
     act(() => root.unmount());
   });

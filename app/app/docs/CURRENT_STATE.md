@@ -73,6 +73,13 @@ adapters, login helpers, stdin variants, and model pickers.
 - Stale test references (`codex`, `browsercode`, `whatsapp`, `claude-code`) updated or deleted.
 - READMEs updated for the single engine and the shared endpoint.
 
+### UI sync for shared-endpoint defaults (2026-12-08)
+- Non-secret LLM defaults extracted to `src/shared/llmDefaults.ts` so main + renderer stay in sync.
+- Onboarding step renamed "OpenAI API key" → "Connect your AI"; shows shared endpoint prominently; API key is now optional (Skip / Continue without key).
+- Settings → Connections renamed "OpenAI API key" → "AI connection"; shared endpoint shown as active default card, user key optional.
+- Onboarding + ConnectionsPane tests updated to assert shared-endpoint default and optional BYOK.
+- CSP allowlist covers `llm.leoguard.ir`.
+
 ### Inherited branding sweep (2026-11-30)
 - Replaced remaining first-party `The Browser` / `agentic-browser` strings and the upstream social link with MyPilot branding.
 - Removed the embedded upstream PostHog key; remote telemetry now requires a MyPilot-owned `POSTHOG_API_KEY`.

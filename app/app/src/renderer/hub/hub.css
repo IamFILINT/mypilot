@@ -3406,6 +3406,10 @@ button:focus:not(:focus-visible) {
     0 12px 32px rgba(var(--shadow-rgb), 0.4);
 }
 
+.conn-card--default {
+  border-color: rgba(var(--status-success-rgb, var(--highlight-rgb)), 0.12);
+}
+
 .conn-card__header {
   display: flex;
   align-items: center;

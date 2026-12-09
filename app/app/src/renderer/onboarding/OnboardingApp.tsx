@@ -7,6 +7,7 @@ import {
   normalizeShortcutPlatform,
   rendererToAccelerator,
 } from '../../shared/hotkeys';
+import { DEFAULT_LLM_BASE_URL, DEFAULT_LLM_MODEL } from '../../shared/llmDefaults';
 
 interface OnboardingWindowAPI {
   saveOpenAIKey: (key: string) => Promise<void>;
@@ -214,11 +215,17 @@ export function OnboardingApp() {
 
   const [stepSaving, setStepSaving] = useState(false);
   const handleStepSaveAndContinue = useCallback(async () => {
-    if (!openaiKey.trim()) return;
+    const key = openaiKey.trim();
     setStepSaving(true);
     try {
-      await window.onboardingAPI.saveOpenAIKey(openaiKey.trim());
-      window.onboardingAPI.capture?.('onboarding_provider_selected', { provider: 'openai-key' });
+      if (key) {
+        await window.onboardingAPI.saveOpenAIKey(key);
+        window.onboardingAPI.capture?.('onboarding_provider_selected', { provider: 'openai-key' });
+      } else {
+        // No key: the main-process adapter falls back to the built-in shared
+        // public endpoint, so setup can finish with no credential at all.
+        window.onboardingAPI.capture?.('onboarding_provider_selected', { provider: 'shared-default' });
+      }
       setStep('notifications');
     } catch (err) {
       console.error('[onboarding] handleStepSaveAndContinue threw', err);
@@ -384,13 +391,24 @@ export function OnboardingApp() {
 
         {step === 'apikey' && (
           <div className="step-panel">
-            <h1 className="step-title">OpenAI API key</h1>
+            <h1 className="step-title">Connect your AI</h1>
             <p className="step-subtitle">
-              Add your OpenAI API key. It is stored locally in the system keychain and used only by MyPilot Agent.
+              MyPilot ships preconfigured with a shared public endpoint — no key required to get started.
+              Add your own OpenAI-compatible key below to use your own account.
             </p>
+
+            <div className="provider-card provider-card--default">
+              <div className="provider-card__body">
+                <div className="provider-card__default-label">Using shared endpoint</div>
+                <div className="provider-card__default-detail">
+                  {DEFAULT_LLM_BASE_URL.replace(/^https?:\/\//, '')} · {DEFAULT_LLM_MODEL}
+                </div>
+              </div>
+            </div>
 
             <div className="provider-card">
               <div className="provider-card__body">
+                <div className="provider-card__optional-label">Or bring your own key (optional)</div>
                 <div className="apikey-input-wrap">
                   <input
                     type={showOpenaiKey ? 'text' : 'password'}
@@ -417,10 +435,19 @@ export function OnboardingApp() {
                 type="button"
                 className="btn btn-primary apikey-continue-btn"
                 onClick={handleStepSaveAndContinue}
-                disabled={!openaiKey.trim() || stepSaving}
+                disabled={stepSaving}
               >
-                {stepSaving ? 'Saving...' : 'Save & Continue'}
+                {stepSaving ? 'Saving...' : openaiKey.trim() ? 'Save & Continue' : 'Continue'}
               </button>
+              {openaiKey.trim() && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => { setOpenaiKey(''); setStep('notifications'); }}
+                >
+                  Skip key
+                </button>
+              )}
             </div>
 
             <button className="back-btn" onClick={() => setStep('intro')}>

@@ -14,11 +14,10 @@
  * is always preferred when present.
  */
 
-/** OpenAI-compatible base URL for the default gateway. */
-export const DEFAULT_LLM_BASE_URL = 'https://llm.leoguard.ir/v1';
-
-/** Model id served by the default gateway. */
-export const DEFAULT_LLM_MODEL = 'freeauto';
+// Non-secret values are re-exported from shared/ so the renderer can display
+// the same endpoint/model without duplicating literals. The public API key
+// stays main-process-only to avoid shipping it in the renderer bundle.
+export { DEFAULT_LLM_BASE_URL, DEFAULT_LLM_MODEL } from '../../../shared/llmDefaults';
 
 /**
  * Public API key for the default gateway. This is a shared, non-secret

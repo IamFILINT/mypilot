@@ -96,26 +96,29 @@ function buttonByText(container: HTMLElement, text: string): HTMLButtonElement {
   return button;
 }
 
-describe('ConnectionsPane (OpenAI only)', () => {
+describe('ConnectionsPane (shared default + optional BYOK)', () => {
   afterEach(() => {
     document.body.innerHTML = '';
     vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
-  it('shows Add API key when no key is stored', async () => {
+  it('shows the shared endpoint as the default, and optional BYOK when no key is stored', async () => {
     installElectronApi();
     const { container, root } = renderConnectionsPane();
     await flush();
 
-    expect(container.textContent).toContain('OpenAI API key');
+    expect(container.textContent).toContain('AI connection');
+    expect(container.textContent).toContain('shared public endpoint');
+    expect(container.textContent).toContain('llm.leoguard.ir/v1 · freeauto');
+    expect(container.textContent).toContain('Your API key (optional)');
     expect(buttonByText(container, 'Add API key')).toBeTruthy();
-    expect(container.querySelector('.conn-card__dot--disconnected')).not.toBeNull();
+    expect(container.querySelector('.conn-card__dot--connected')).not.toBeNull();
 
     act(() => root.unmount());
   });
 
-  it('shows the masked key when a key is stored', async () => {
+  it('shows the masked key when a user key is stored', async () => {
     installElectronApi({ initialStatus: { present: true, masked: 'sk-****1234' } });
     const { container, root } = renderConnectionsPane();
     await flush();
