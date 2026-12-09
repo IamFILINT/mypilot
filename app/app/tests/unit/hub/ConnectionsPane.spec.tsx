@@ -73,7 +73,7 @@ function renderConnectionsPane(): { container: HTMLDivElement; root: Root } {
   act(() => {
     root.render(
       <ToastProvider>
-        <ConnectionsPane embedded />
+        <ConnectionsPane />
       </ToastProvider>,
     );
   });

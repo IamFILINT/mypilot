@@ -14,7 +14,6 @@ interface ConnectionsPaneProps {
 }
 
 export function ConnectionsPane({
-  embedded,
   connectionsSectionId,
   browserSyncSectionId,
 }: ConnectionsPaneProps): React.ReactElement {
@@ -97,12 +96,12 @@ export function ConnectionsPane({
   };
 
   const cookieApi: CookieBrowserApi = {
-    detectProfiles: () => window.electronAPI?.onboarding?.detectChromeProfiles?.() ?? Promise.resolve([]),
+    detectProfiles: () => window.electronAPI?.chromeImport?.detectProfiles?.() ?? Promise.resolve([]),
     importCookies: (profileId) =>
-      window.electronAPI?.onboarding?.importChromeProfileCookies?.(profileId)
+      window.electronAPI?.chromeImport?.importCookies?.(profileId)
       ?? Promise.reject(new Error('Cookie import is unavailable')),
-    listCookies: () => window.electronAPI?.onboarding?.listSessionCookies?.() ?? Promise.resolve([]),
-    getSyncs: () => window.electronAPI?.onboarding?.getChromeProfileSyncs?.() ?? Promise.resolve({}),
+    listCookies: () => window.electronAPI?.chromeImport?.listCookies?.() ?? Promise.resolve([]),
+    getSyncs: () => window.electronAPI?.chromeImport?.getSyncs?.() ?? Promise.resolve({}),
   };
 
   return (

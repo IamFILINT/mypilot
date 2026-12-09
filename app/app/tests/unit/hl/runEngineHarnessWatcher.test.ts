@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { WebContents } from 'electron';
-import type { EngineAdapter, EngineRunControl, ParseContext, ParseResult, SpawnContext } from '../../../src/main/hl/engines/types';
+import type { EngineAdapter, ParseContext, ParseResult, SpawnContext } from '../../../src/main/hl/engines/types';
 import type { HlEvent } from '../../../src/shared/session-schemas';
 
 const mockState = vi.hoisted(() => {
@@ -33,9 +33,6 @@ vi.mock('../../../src/main/identity/authStore', () => authMocks);
 
 const { register } = await import('../../../src/main/hl/engines/registry');
 const { runEngine } = await import('../../../src/main/hl/engines/runEngine');
-const { DEFAULT_LLM_BASE_URL, DEFAULT_LLM_MODEL, DEFAULT_LLM_API_KEY } = await import(
-  '../../../src/main/hl/engines/browser-use-agent/defaults'
-);
 
 function createWebContents() {
   return {

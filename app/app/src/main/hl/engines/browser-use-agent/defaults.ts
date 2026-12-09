@@ -17,7 +17,7 @@
 // Non-secret values are re-exported from shared/ so the renderer can display
 // the same endpoint/model without duplicating literals. The public API key
 // stays main-process-only to avoid shipping it in the renderer bundle.
-export { DEFAULT_LLM_BASE_URL, DEFAULT_LLM_MODEL } from '../../../shared/llmDefaults';
+export { DEFAULT_LLM_BASE_URL, DEFAULT_LLM_MODEL } from '../../../../shared/llmDefaults';
 
 /**
  * Public API key for the default gateway. This is a shared, non-secret

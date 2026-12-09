@@ -300,7 +300,7 @@ export const TaskInput = forwardRef<TaskInputHandle, TaskInputProps>(function Ta
                 data-tooltip={`Engine can't be changed mid-run - locked to ${ENGINE_DISPLAY_NAMES[lockedEngine] ?? lockedEngine} for this session`}
               >
                 <span className="engine-picker__toggle engine-picker__toggle--readonly">
-                  <EngineLogo id={lockedEngine} />
+                  <EngineLogo />
                   <span className="engine-picker__name">{ENGINE_DISPLAY_NAMES[lockedEngine] ?? lockedEngine}</span>
                 </span>
               </span>

@@ -161,7 +161,7 @@ export async function runEngine(opts: RunEngineOptions): Promise<void> {
   let savedApiKey: string | undefined;
   // Session-sticky model (stamped via onModelResolved on prior runs), so
   // resume/rerun/follow-up reuse the model that actually ran.
-  let model: string | undefined = opts.model;
+  const model: string | undefined = opts.model;
   let cliAuthed = false;
   try {
     const apiKey = await loadOpenAIKey();

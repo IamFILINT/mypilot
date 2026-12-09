@@ -67,7 +67,7 @@ describe('pathEnrich', () => {
     expect(parts).toContain('/snap/bin');
   });
 
-  it('adds bundled Codex.app CLI locations on macOS', () => {
+  it('adds bundled MyPilot Agent CLI locations on macOS', () => {
     const result = enrichedPath('/usr/bin:/bin', {
       platform: 'darwin',
       homedir: '/Users/ada',
@@ -75,8 +75,8 @@ describe('pathEnrich', () => {
     });
 
     const parts = result.split(':');
-    expect(parts).toContain('/Applications/Codex.app/Contents/Resources');
-    expect(parts).toContain('/Users/ada/Applications/Codex.app/Contents/Resources');
+    expect(parts).toContain('/usr/local/bin');
+    expect(parts).toContain('/opt/homebrew/bin');
   });
 
   it('adds existing POSIX Node version-manager bins', () => {

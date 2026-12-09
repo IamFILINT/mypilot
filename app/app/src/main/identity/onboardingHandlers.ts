@@ -1,4 +1,4 @@
-import { ipcMain, BrowserWindow, Notification, shell } from 'electron';
+import { ipcMain, BrowserWindow, Notification } from 'electron';
 import { mainLogger } from '../logger';
 import { AccountStore } from './AccountStore';
 import { assertString } from '../ipc-validators';
@@ -73,6 +73,7 @@ export function registerOnboardingHandlers(deps: OnboardingHandlerDeps): void {
         const body = (await response.json()) as { error?: { message?: string } };
         if (body?.error?.message) errorMsg = body.error.message;
       } catch {
+        // Ignore body parse errors — the HTTP status is enough context.
       }
       mainLogger.warn('onboardingHandlers.testOpenAIKey.failed', { status: response.status, error: errorMsg });
       return { success: false, error: errorMsg };

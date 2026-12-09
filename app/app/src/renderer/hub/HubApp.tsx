@@ -248,8 +248,8 @@ export function HubApp(): React.ReactElement {
   };
 
   useEffect(() => {
-    const unsub = window.electronAPI?.on?.openSettings?.((payload) => {
-      openSettingsPage(payload);
+    const unsub = window.electronAPI?.on?.openSettings?.(() => {
+      openSettingsPage();
     });
     return unsub;
   }, [openSettingsPage]);
