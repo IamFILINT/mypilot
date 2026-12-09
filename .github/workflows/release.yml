@@ -504,6 +504,7 @@ jobs:
       # sibling of the checkout -- so clone it there. Wired in through a
       # repository variable so the source can change without editing workflows.
       - name: Check out the browser-use fork
+        shell: bash
         env:
           BROWSER_USE_URL: ${{ vars.BROWSER_USE_URL }}
         run: |
