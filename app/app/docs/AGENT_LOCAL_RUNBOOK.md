@@ -12,7 +12,7 @@ inspect task state, or debug app-spawned agent sessions.
 - Copy `sessions.db` into this branch profile: `task db:worktree:copy FROM=default`
 - Diagnose the copied DB schema: `task db:worktree:doctor`
 - Start with a clean Vite cache: `task up:clean`
-- Submit a task to a running app: `task agent:run PROMPT="open example.com and report the title" ENGINE=codex`
+- Submit a task to a running app: `task agent:run PROMPT="open example.com and report the title"`
 - Run checks: `task lint`, `task typecheck`, `cd app && npm run test`
 - Reset local onboarding after quitting the app: `task reset:onboarding`
 - Reset persisted sessions after quitting the app: `task reset:sessions`
@@ -32,7 +32,7 @@ For branch/worktree-local development, prefer the repo-owned profile path:
 task db:worktree:copy FROM=default
 task worktree:up
 AGB_USER_DATA_DIR="$(task worktree:profile:path)" task agent:run \
-  PROMPT="open example.com and report the title" ENGINE=codex
+  PROMPT="open example.com and report the title"
 ```
 
 `task db:worktree:copy` copies only `sessions.db` plus WAL/SHM companions into
@@ -68,8 +68,6 @@ Important files under `userData`:
   `outputs/<session_id>/`.
 - `local-task-server.json` - loopback control endpoint for `task agent:run`.
   Treat the bearer token in this file like a local secret; do not print it.
-- `whatsapp-auth/` - WhatsApp channel auth state.
-
 Useful inspection commands:
 
 ```bash
@@ -93,8 +91,8 @@ Prefer read-only SQLite queries while the app is running.
 Use the first-class local task runner when the app is already running:
 
 ```bash
-task agent:run PROMPT="open example.com and report the title" ENGINE=codex
-task agent:run PROMPT="open example.com and report the title" ENGINE=codex JSON=1
+task agent:run PROMPT="open example.com and report the title"
+task agent:run PROMPT="open example.com and report the title" JSON=1
 ```
 
 This reads `<userData>/local-task-server.json` and submits through the
@@ -114,7 +112,6 @@ Other supported ways to start a task locally:
 ```ts
 const id = await window.electronAPI.sessions.create({
   prompt: "open example.com and report the title",
-  engine: "codex",
 });
 await window.electronAPI.sessions.start(id);
 ```
@@ -133,17 +130,12 @@ unless a task explicitly requires changing auth.
 
 - App-managed API keys live in the OS credential store via `keytar`:
   service `com.mypilot.desktop.credentials`, account `default`, password
-  JSON containing `authMode`, `anthropicApiKey`, and `openaiApiKey`.
+  JSON containing `openaiApiKey`.
 - Legacy keychain services may still exist during migration:
   `com.mypilot.desktop.anthropic`,
   `com.mypilot.desktop.openai`,
   `com.mypilot.desktop.anthropic-oauth`,
   `com.mypilot.desktop.auth-mode`.
-- Claude Code subscription auth is owned by the Claude CLI, not this app.
-  Probe with `claude auth status --json`. Raw OAuth credentials, when present,
-  are in the OS credential store service `Claude Code-credentials`.
-- Codex subscription auth is owned by Codex. Probe by checking
-  `${CODEX_HOME:-~/.codex}/auth.json` for presence only; do not dump it.
 - Local signing/notarization values are documented in `app/.env.example` and
   `SIGNING.md`. Real files such as `app/.env`, `app/.env.signing`, and any
   certificate exports must stay uncommitted.

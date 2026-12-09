@@ -27,14 +27,13 @@ source of truth. This module exists so we can:
 ## Important: what `thinking` means
 
 In this codebase a `thinking` HlEvent is the **assistant's streaming
-output text** (mapped from `content_block_delta.text_delta` in the
-claude-code adapter, `agent_message` in codex, etc.) — NOT
-chain-of-thought reasoning. The transform therefore maps `thinking`
-to a `text` part.
+output text** (mapped from `agent_thought` in the browser-use-agent
+adapter) — NOT chain-of-thought reasoning. The transform therefore maps
+`thinking` to a `text` part.
 
-If you later plumb true reasoning blocks through (e.g. by handling
-`thinking_delta` in `claude-code/adapter.ts` and emitting a new
-HlEvent type), map that to a `reasoning` part — the type is already
+If you later plumb true reasoning blocks through (e.g. by handling a
+`reasoning_delta` event in `browser-use-agent/adapter.ts` and emitting a
+new HlEvent type), map that to a `reasoning` part — the type is already
 defined in `parts.ts` and dormant.
 
 ## Tests

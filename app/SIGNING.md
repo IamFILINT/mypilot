@@ -1,286 +1,189 @@
 # Code Signing and Notarization Guide
 
-This guide walks a non-ops person through everything needed to produce a
-signed and notarized DMG for Intel (x86_64) and Apple Silicon (arm64).
+This guide documents exactly how MyPilot's release pipeline signs artifacts and
+which GitHub repository secrets each job consumes. All secrets are optional:
+every signing step degrades to an unsigned build when its secrets are absent,
+so a fresh fork can cut a draft release without any credentials.
+
+Three platforms are packaged by `.github/workflows/release.yml`:
+
+| Job | Runner | Makers | Signing |
+|---|---|---|---|
+| `make` | `macos-latest` | DMG + update ZIP | Apple Developer ID + optional notarization |
+| `make-windows` | `windows-latest` | Squirrel installer + RELEASES feed | Authenticode (optional) |
+| `make-linux` | `ubuntu-latest` (Docker) | deb + rpm + AppImage | GPG detached signature (optional) |
 
 ---
 
-## What you need before starting
+## 1. macOS signing and notarization
 
-- A **paid Apple Developer account** ($99/year) at https://developer.apple.com
-- A Mac with Xcode command-line tools installed (`xcode-select --install`)
-- The repo checked out locally with Node 20 and Python 3.11 available
+### Required secrets
 
----
-
-## Step 1 — Get your credentials
-
-### 1a. Apple Team ID
-
-1. Log in to https://developer.apple.com/account
-2. Click **Membership Details** in the left sidebar
-3. Your **Team ID** is the 10-character alphanumeric string (e.g. `AB12CD34EF`)
-
-### 1b. Developer ID Application certificate
-
-1. Open **Xcode** > Settings (cmd+,) > **Accounts**
-2. Select your Apple ID and click **Manage Certificates**
-3. If no "Developer ID Application" certificate exists, click the **+** button
-   and choose "Developer ID Application"
-4. The certificate will appear in **Keychain Access** > My Certificates
-
-Verify from terminal:
-```
-security find-identity -v -p codesigning
-```
-You should see a line like:
-```
-1) ABCDEF1234... "Developer ID Application: Your Name (XXXXXXXXXX)"
-```
-Copy the full quoted string — this is your `SIGNING_IDENTITY`.
-
-### 1c. App-specific password
-
-1. Go to https://appleid.apple.com/account/manage
-2. Sign in with your Apple ID
-3. Under **App-Specific Passwords**, click **Generate Password**
-4. Name it something like "desktop-app notarization"
-5. Copy the generated password (format: `xxxx-xxxx-xxxx-xxxx`)
-
-### 1d. Export .p12 certificate (needed for CI only)
-
-1. Open **Keychain Access**
-2. Under **My Certificates**, find your **Developer ID Application** certificate
-3. Right-click > **Export "Developer ID Application: ..."**
-4. Save as a `.p12` file with a strong password (remember this password)
-5. Base64-encode it for GitHub secrets:
-   ```
-   base64 -i certificate.p12 | pbcopy
-   ```
-
----
-
-## Step 2 — Set environment variables locally
-
-Create `app/.env` from the template (never commit this file):
-```
-cp app/.env.example app/.env
-```
-
-Edit `app/.env` and fill in your real values:
-```
-APPLE_TEAM_ID=AB12CD34EF
-APPLE_ID=you@example.com
-APPLE_APP_SPECIFIC_PASSWORD=xxxx-xxxx-xxxx-xxxx
-SIGNING_IDENTITY=Developer ID Application: Your Name (AB12CD34EF)
-```
-
-Load the variables in your shell:
-```
-set -a && source app/.env && set +a
-```
-
----
-
-## Step 3 — Activate notarization in forge.config.ts
-
-The `osxNotarize` block in `app/forge.config.ts` is currently commented out.
-Uncomment it when credentials are available:
-
-```typescript
-// Find this block in packagerConfig and uncomment:
-...(SHOULD_SIGN && APPLE_ID && {
-  osxNotarize: {
-    tool: 'notarytool',
-    appleId: APPLE_ID,
-    appleIdPassword: APPLE_APP_SPECIFIC_PASSWORD,
-    teamId: APPLE_TEAM_ID,
-  },
-}),
-```
-
-Also ensure `@electron/notarize` is installed (it is listed in `.track-F-deps.txt`):
-```
-cd app && npm install --save-dev @electron/notarize
-```
-
----
-
-## Step 4 — Run a signed local build
-
-From the repo root:
-```bash
-# Load credentials
-set -a && source app/.env && set +a
-
-# Build Python daemon, sign it, build + sign Electron app, notarize, staple
-cd app
-bash scripts/release.sh
-```
-
-Or step by step:
-```bash
-cd app
-
-# 1. Build Python daemon
-bash python/build.sh
-
-# 2. Sign the daemon binary (must happen BEFORE forge packages the .app)
-bash scripts/sign-python.sh python/dist/agent_daemon
-
-# 3. Build + sign the Electron app (forge calls osxSign + osxNotarize internally)
-npm run make
-
-# 4. Staple notarization ticket to the DMG (for offline Gatekeeper verification)
-xcrun stapler staple out/make/*.dmg
-
-# 5. Verify
-bash scripts/verify-signing.sh
-```
-
----
-
-## Step 5 — Set GitHub repository secrets for CI
-
-Go to your GitHub repo > **Settings** > **Secrets and variables** > **Actions**
-> **New repository secret** for each of the following:
-
-| Secret name | Value |
+| Secret | Value |
 |---|---|
-| `APPLE_TEAM_ID` | Your 10-char Team ID |
-| `APPLE_ID` | Your Apple ID email |
-| `APPLE_APP_SPECIFIC_PASSWORD` | The `xxxx-xxxx-xxxx-xxxx` password |
-| `APPLE_SIGNING_IDENTITY` | `Developer ID Application: Your Name (XXXXXXXXXX)` |
-| `APPLE_DEVELOPER_CERTIFICATE_P12_BASE64` | Output of `base64 -i cert.p12` |
-| `APPLE_DEVELOPER_CERTIFICATE_PASSWORD` | The .p12 export password |
+| `SIGNING_IDENTITY` | `Developer ID Application: Your Name (TEAMID)` |
+| `APPLE_CERT_P12_BASE64` | `base64 -i certificate.p12` |
+| `APPLE_CERT_PASSWORD` | Password used when exporting the `.p12` |
+| `APPLE_ID` | Apple ID email (notarization only) |
+| `APPLE_APP_SPECIFIC_PASSWORD` | `xxxx-xxxx-xxxx-xxxx` (notarization only) |
+| `APPLE_TEAM_ID` | 10-character Team ID (notarization only) |
 
----
+### How to produce them
 
-## Step 6 — Trigger a signed CI release
-
-1. Commit and push your changes to a feature branch and merge to `main`
-2. Tag the commit:
-   ```bash
-   git tag v1.0.0
-   git push origin v1.0.0
+1. **Team ID** — https://developer.apple.com/account > Membership Details.
+2. **Developer ID Application certificate** — Xcode > Settings > Accounts >
+   Manage Certificates > `+` > "Developer ID Application". Verify with:
    ```
-3. GitHub Actions `release.yml` triggers automatically on the `v*.*.*` tag
-4. The matrix runs two jobs: `macos-13` (Intel) and `macos-14` (arm64)
-5. Each job imports the certificate, signs the daemon, builds the DMG,
-   notarizes it, staples it, and attaches it to the GitHub Release
+   security find-identity -v -p codesigning
+   ```
+   Copy the full quoted string into `SIGNING_IDENTITY`.
+3. **App-specific password** — https://appleid.apple.com/account/manage >
+   App-Specific Passwords > Generate Password. Fill `APPLE_ID` with the same
+   Apple ID email.
+4. **`.p12` export** — Keychain Access > My Certificates > right-click the
+   Developer ID Application certificate > Export. Set an export password, then:
+   ```
+   base64 -i certificate.p12 | pbcopy   # paste into APPLE_CERT_P12_BASE64
+   ```
 
-Monitor the run at:
-```
-https://github.com/<org>/<repo>/actions
+### How the workflow consumes them
+
+- The `make` job runs `Resolve signing mode` first. `workflow_dispatch` honors
+  the `signing-mode` input (`unsigned` / `signed` / `notarized`); tag pushes
+  default to `notarized`. Both fall back to `unsigned` when
+  `SIGNING_IDENTITY` or `APPLE_CERT_P12_BASE64` is missing, so a manual run on
+  a fork without secrets still publishes.
+- `signed` imports the `.p12` into a throwaway keychain and runs
+  `npm run make` with only `SIGNING_IDENTITY` set, which enables `osxSign` but
+  not `osxNotarize` (`app/app/forge.config.ts` only adds `osxNotarize` when
+  `APPLE_ID` is set).
+- `notarized` additionally passes `APPLE_ID`,
+  `APPLE_APP_SPECIFIC_PASSWORD`, and `APPLE_TEAM_ID`, which activates
+  `osxNotarize` — Forge submits to Apple's notary service and waits for the
+  ticket (5-60+ min, hence the 90-minute job timeout).
+- `unsigned` sets `SKIP_SIGNING=1`, which disables `osxSign`/`osxNotarize` and
+  triggers the ad-hoc `codesign --sign -` pass in the `postPackage` hook so
+  macOS will still launch the bundle.
+
+### Verifying a signed build
+
+```bash
+codesign -dvvv "app/app/out/make/MyPilot.dmg"      # or the .app inside
+spctl --assess --type execute --verbose --ignore-cache \
+  "path/to/MyPilot.app"
+xcrun stapler validate out/make/*.dmg              # notarized builds only
 ```
 
 ---
 
-## Step 7 — Verify a signed DMG
+## 2. Windows signing (optional)
 
-After a local or CI build, run:
-```bash
-cd app
-bash scripts/verify-signing.sh
+### Required secret
+
+| Secret | Value |
+|---|---|
+| `WINDOWS_SIGN_WITH_PARAMS` | `signtool` invocation parameters referencing `${{ secrets.WIN_CERT_BASE64 }}` material imported on the runner |
+
+### Two supported approaches
+
+**A. `WINDOWS_SIGN_WITH_PARAMS` (simplest)** — a single string passed to
+`electron-winstaller`'s `signWithParams`, e.g. a `signtool sign` command that
+points at a certificate file or a hardware token. Keep it self-contained; the
+runner discards everything after the job.
+
+**B. Azure Trusted Signing / HSM** — export the signing certificate material
+into temporary files at the start of the job (the macOS p12 import step in
+`release.yml` shows the pattern), then set:
+
+```
+WIN_CSC_LINK=<path-to-pfx>        # or WINDOWS_SIGN_WITH_PARAMS
+WIN_CSC_KEY_PASSWORD=<pfx-password>
 ```
 
-Or manually:
+`@electron-forge/maker-squirrel` picks up either variable automatically.
 
-```bash
-# 1. Check the .app bundle signature
-codesign -dvvv "out/My App-darwin-arm64/My App.app"
+### How the workflow consumes it
 
-# 2. Check the nested daemon binary
-codesign -dvvv "out/My App-darwin-arm64/My App.app/Contents/Resources/agent_daemon"
-
-# 3. Gatekeeper assessment (requires notarization to pass)
-spctl --assess --type execute --verbose "out/My App-darwin-arm64/My App.app"
-
-# 4. Check notarization status of the DMG
-xcrun stapler validate out/make/*.dmg
-
-# 5. Query notarization history (uses notarytool)
-xcrun notarytool history \
-    --apple-id "$APPLE_ID" \
-    --password "$APPLE_APP_SPECIFIC_PASSWORD" \
-    --team-id  "$APPLE_TEAM_ID"
-```
-
-A fully notarized DMG will show:
-```
-source=Notarized Developer ID
-```
-in the `spctl` output.
+`make-windows` passes `WINDOWS_SIGN_WITH_PARAMS: ${{ secrets.WINDOWS_SIGN_WITH_PARAMS }}`
+to `npm run make`. `forge.config.ts` only adds `signWithParams` to the Squirrel
+maker when the value is non-empty, so an unset secret produces a normal unsigned
+`MyPilot-Setup.exe`. No GPG/OpenSSL generation is needed — Authenticode
+certificates come from a CA (or `New-SelfSignedCertificate` for local smoke
+tests, which end users will see as untrusted).
 
 ---
 
-## Common failures and fixes
+## 3. Linux signing (optional)
 
-### "resource fork, Finder information, or similar detritus not allowed"
+### Required secrets
 
-Cause: Extended attributes on files in the bundle.
-Fix: Strip extended attributes before signing.
+| Secret | Value |
+|---|---|
+| `LINUX_GPG_PRIVATE_KEY` | ASCII-armored private key: `gpg --armor --export-secret-keys KEYID` |
+| `LINUX_GPG_PASSPHRASE` | Passphrase for that key |
+
+### How to produce them
+
 ```bash
-xattr -cr "out/My App-darwin-arm64/My App.app"
-```
-Electron Forge does this automatically, but PyInstaller output sometimes
-carries xattrs from the build machine. Run `xattr -cr python/dist/agent_daemon`
-before calling `sign-python.sh`.
+# Generate a signing-only key once (no expiry on the signing subkey recommended)
+gpg --quick-generate-key "MyPilot Releases <support@mypilot.ir>" rsa4096 sign 0
 
-### "CSSMERR_TP_NOT_TRUSTED" or "certificate not trusted"
+KEYID=$(gpg --list-secret-keys --with-colons \
+  | awk -F: '/^sec/{print $5; exit}')
 
-Cause: Developer ID Application certificate is not in the system trust store,
-or the certificate is expired.
-Fix: Open Keychain Access, find the certificate, and verify it shows a green
-checkmark. Re-download from developer.apple.com if needed.
-
-### notarytool: "The software asset has already been uploaded"
-
-This is not an error. Apple deduplicates submissions by hash. If the DMG is
-identical to a prior submission, Apple returns the cached result immediately.
-
-### notarytool: "The signature of the binary is invalid"
-
-Cause: The binary was modified after signing (e.g., UPX compression, stripping
-symbols). PyInstaller's spec already sets `upx=False` for this reason.
-Fix: Verify `pyinstaller.spec` has `upx=False` and `strip=False`.
-
-### "hardened runtime: library validation failed" at launch
-
-Cause: The PyInstaller binary loads a `.dylib` that is not signed with the same
-Team ID, and `disable-library-validation` is not in the entitlements.
-Fix: `com.apple.security.cs.disable-library-validation` is already present in
-`entitlements.plist`. Verify it is passed via `--entitlements` in `sign-python.sh`.
-
-### "allow-unsigned-executable-memory" rejected by notarization
-
-Cause: Apple's notarization scanner flags `allow-unsigned-executable-memory` in
-some code paths. This entitlement is required for CPython. The app will still
-notarize — Apple's automated scan may emit a warning but will not reject the
-submission for this entitlement on a daemon binary.
-If Apple rejects it, open a ticket with Apple DTS (Developer Technical Support).
-
-### Gatekeeper quarantine on downloaded DMG
-
-After downloading from a browser, macOS quarantines the DMG. This is expected.
-After notarization and stapling, the quarantine flag is cleared automatically
-when the user opens the DMG in Finder. If testing from the command line:
-```bash
-xattr -d com.apple.quarantine app.dmg
+gpg --armor --export-secret-keys "$KEYID" | pbcopy   # -> LINUX_GPG_PRIVATE_KEY
+gpg --armor --export "$KEYID"                        # publish as the public key
 ```
 
-### CI keychain import fails: "The specified item already exists"
+Distribute the public key via your download page and a keyserver so users can
+verify `MyPilot-x64.AppImage.asc` with:
 
-Cause: A prior run left the keychain in place.
-Fix: Add a cleanup step at the start of the job:
 ```bash
-security delete-keychain $RUNNER_TEMP/signing.keychain-db 2>/dev/null || true
+gpg --import mypilot-release.asc
+gpg --verify MyPilot-x64.AppImage.asc MyPilot-x64.AppImage
 ```
-This is already handled in the recommended keychain setup block in `release.yml`.
 
-### Python binary fails notarization with "executable with altered code"
+### How the workflow consumes it
 
-Cause: The binary was codesigned, then modified (e.g., by Forge's re-packing).
-Fix: The `sign-python.sh` step must run AFTER `python/build.sh` produces the
-final binary and BEFORE `npm run make` packages it into the .app. The sequence
-in `scripts/release.sh` and `release.yml` enforces this order.
+The `make-linux` job is Docker-based. The Linux signing step (see
+`release.yml` step "Sign Linux artifacts with GPG") imports
+`LINUX_GPG_PRIVATE_KEY` into a temp `GNUPGHOME`, then signs every file in
+`linux-release-assets/` with a detached `.asc` signature. When either secret is
+missing the step is skipped entirely and the release ships unsigned — so the
+secrets are safe to add later without editing the workflow.
+
+---
+
+## 4. Secret naming reference
+
+Only these names are read by `.github/workflows/release.yml`. Do not use the
+`APPLE_*` variants for the macOS identity/certificate — those are read from
+the keychain, not from secrets:
+
+| Consumed by | Secret |
+|---|---|
+| `make` | `SIGNING_IDENTITY`, `APPLE_CERT_P12_BASE64`, `APPLE_CERT_PASSWORD` |
+| `make` (notarize) | `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` |
+| `make-windows` | `WINDOWS_SIGN_WITH_PARAMS` |
+| `make-linux` | `LINUX_GPG_PRIVATE_KEY`, `LINUX_GPG_PASSPHRASE` |
+
+Plus one repository **variable** (not a secret), required by all packaging jobs:
+
+| Variable | Value |
+|---|---|
+| `BROWSER_USE_URL` | Git URL of the MyPilot browser-use fork to stage into the build |
+
+---
+
+## 5. Local unsigned smoke build
+
+Local dev never needs credentials — set `SKIP_SIGNING=1` and Forge produces an
+ad-hoc-signed macOS bundle or an unsigned Windows/Linux package:
+
+```bash
+cd app/app
+SKIP_SIGNING=1 npm run make
+```
+
+The app falls back to system Python when `MYPILOT_SKIP_RUNTIME=1` is also set,
+which cuts the relocatable CPython payload (~105 MB) out of the bundle.

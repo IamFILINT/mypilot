@@ -5,7 +5,7 @@
  * extractor must produce the same logical sequence of (text, html_block,
  * text, …) events. This file pins down the contract with both
  * synthetic stress tests and engine-flavored fixtures derived from how
- * claude-code, codex, and browsercode/opencode actually emit deltas.
+ * adapters actually emit deltas.
  *
  * Conventions:
  *   - "stream(s, n)" = split `s` into n-character chunks (worst-case
@@ -247,11 +247,11 @@ describe('htmlBlocks — non-html fences must not match', () => {
 // =============================================================================
 
 describe('htmlBlocks — engine fixtures', () => {
-  // claude-code (src/main/hl/engines/claude-code/adapter.ts:202)
-  // Emits one `thinking` HlEvent per Anthropic `text_delta`. Real deltas
+  // Adapter (src/main/hl/engines/browser-use-agent/adapter.ts)
+  // Emits one `thinking` HlEvent per text delta. Real deltas
   // are usually 1-50 chars, sometimes a single token like "<" or
   // "</div>".
-  describe('claude-code: many tiny deltas', () => {
+  describe('adapter: many tiny deltas', () => {
     const claudeChunks = [
       'Here is the ', 'plan ', 'I propose:', '\n\n',
       '```', 'html', '\n',
@@ -273,18 +273,18 @@ describe('htmlBlocks — engine fixtures', () => {
     });
   });
 
-  // codex (src/main/hl/engines/codex/adapter.ts:230)
-  // Emits a single `thinking` per agent_message item — chunks tend to
+  // Adapter (src/main/hl/engines/browser-use-agent/adapter.ts)
+  // Emits a single `thinking` per step — chunks tend to
   // be whole paragraphs rather than tokens. Fences therefore arrive
   // mostly-intact, but the opener and closer can sit at the very edge
   // of a chunk.
-  describe('codex: paragraph-sized chunks', () => {
-    const codexChunks = [
+  describe('adapter: paragraph-sized chunks', () => {
+    const chunks = [
       'I will lay out the steps as an HTML plan so you can read it at a glance.\n\n',
       '```html\n<ol>\n  <li>Inventory call sites</li>\n  <li>Replace one at a time</li>\n  <li>Run the integration suite</li>\n</ol>\n```\n',
       'Each step is independent — feel free to reorder.',
     ];
-    const events = extractAll(codexChunks);
+    const events = extractAll(chunks);
     it('separates prose, block, prose in order', () => {
       expect(events.map((e) => e.kind)).toEqual(['text', 'html_block', 'text']);
     });
@@ -298,19 +298,19 @@ describe('htmlBlocks — engine fixtures', () => {
     });
   });
 
-  // browsercode / opencode (src/main/hl/engines/browsercode/adapter.ts:212)
-  // Chunks via `textFromPart` reading the `text` field of each part —
-  // usually one part = one logical sentence/line. Worst case: a single
-  // line that contains both the opener AND closer in the same chunk
-  // (because the model emitted a short single-line HTML block).
-  describe('browsercode: single-chunk one-liner', () => {
-    const bcodeChunks = [
+  // Adapter (src/main/hl/engines/browser-use-agent/adapter.ts)
+  // Chunks arrive as complete text lines — usually one part = one logical
+  // sentence/line. Worst case: a single line that contains both the
+  // opener AND closer in the same chunk (because the model emitted a
+  // short single-line HTML block).
+  describe('adapter: single-chunk one-liner', () => {
+    const chunks = [
       'Quick comparison:\n',
       '```html\n<table><tr><th>A</th><th>B</th></tr><tr><td>fast</td><td>safe</td></tr></table>\n```\n',
       'Pick safe unless latency is critical.',
     ];
     it('extracts the table cleanly', () => {
-      const events = run(bcodeChunks);
+      const events = run(chunks);
       expect(events.map((e) => e.kind)).toEqual(['text', 'html_block', 'text']);
       const blk = events.find((e) => e.kind === 'html_block');
       if (blk?.kind !== 'html_block') throw new Error('expected html_block');

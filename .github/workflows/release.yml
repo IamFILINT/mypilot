@@ -504,6 +504,7 @@ jobs:
       # sibling of the checkout -- so clone it there. Wired in through a
       # repository variable so the source can change without editing workflows.
       - name: Check out the browser-use fork
+        shell: bash
         env:
           BROWSER_USE_URL: ${{ vars.BROWSER_USE_URL }}
         run: |
@@ -697,6 +698,44 @@ jobs:
           node app/scripts/verify-linux-artifacts.mjs linux-release-assets
           echo "Prepared Linux release assets:"
           ls -la linux-release-assets
+
+      # Decide whether to GPG-sign. secrets.* is not available in step-level
+      # `if:` contexts for workflow_dispatch validation, so surface presence
+      # through job env and branch on that instead.
+      - name: Resolve Linux GPG signing inputs
+        id: gpg-secret
+        shell: bash
+        env:
+          LINUX_GPG_PRIVATE_KEY: ${{ secrets.LINUX_GPG_PRIVATE_KEY }}
+          LINUX_GPG_PASSPHRASE: ${{ secrets.LINUX_GPG_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$LINUX_GPG_PRIVATE_KEY" && -n "$LINUX_GPG_PASSPHRASE" ]]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "Signing requested but LINUX_GPG_PRIVATE_KEY / LINUX_GPG_PASSPHRASE not set — skipping detached signatures"
+          fi
+
+      - name: Sign Linux artifacts with GPG
+        if: ${{ steps.gpg-secret.outputs.configured == 'true' }}
+        shell: bash
+        env:
+          LINUX_GPG_PRIVATE_KEY: ${{ secrets.LINUX_GPG_PRIVATE_KEY }}
+          LINUX_GPG_PASSPHRASE: ${{ secrets.LINUX_GPG_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          mkdir -p "$GNUPGHOME" && chmod 700 "$GNUPGHOME"
+          echo "$LINUX_GPG_PRIVATE_KEY" | gpg --batch --import
+          for f in linux-release-assets/*.AppImage linux-release-assets/*.deb linux-release-assets/*.rpm; do
+            [[ -f "$f" ]] || continue
+            gpg --batch --yes --pinentry-mode loopback \
+                --passphrase "$LINUX_GPG_PASSPHRASE" \
+                --armor --detach-sign -o "${f}.asc" "$f"
+          done
+          echo "Signed artifacts:"
+          ls -la linux-release-assets/*.asc
 
       - name: Upload Linux artifact (backup)
         uses: actions/upload-artifact@v7

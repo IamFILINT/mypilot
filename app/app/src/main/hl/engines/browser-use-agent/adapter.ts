@@ -7,8 +7,7 @@
  *   sidecar_ready / browser_launched / step / done / error
  *   → translated to HlEvents below.
  *
- * LLM access flows through the operator's one-api router
- * (BU_ROUTER_URL + BU_ROUTER_TOKEN), never direct provider keys.
+ * LLM access uses the OpenAI-compatible API key supplied by the user.
  */
 
 import { mainLogger } from '../../../logger';
@@ -16,7 +15,13 @@ import { register } from '../registry';
 import { runCliCapture } from '../cliSpawn';
 import { ensureSidecarRuntime, findPython, pythonRuntimeDir, resolveSidecarLauncher, sidecarBinPath } from './runtime';
 import path from 'node:path';
-import { loadRouterConfig } from '../../../identity/authStore';
+import { loadOpenAIKey } from '../../../identity/authStore';
+import {
+  DEFAULT_LLM_BASE_URL,
+  DEFAULT_LLM_MODEL,
+  DEFAULT_LLM_API_KEY,
+  DEFAULT_MAX_STEPS,
+} from './defaults';
 import type {
   AuthProbe,
   EngineAdapter,
@@ -55,7 +60,7 @@ const browserUseAgentAdapter: EngineAdapter = {
   id: ID,
   displayName: DISPLAY,
   binaryName: BIN,
-  metered: true,
+  metered: false,
 
   resolveBinary(): string {
     return resolveSidecarLauncher()?.command ?? BIN;
@@ -79,17 +84,14 @@ const browserUseAgentAdapter: EngineAdapter = {
   },
 
   async probeAuthed(): Promise<AuthProbe> {
-    // Auth = router token in settings; probeAuthed tells the engine picker
-    // whether we can actually spawn this engine. Falls through to the normal
-    // preflight gate (assertSessionEngineReady) in index.ts.
-    const router = await loadRouterConfig();
-    if (!router) return { authed: false, error: 'No LLM router token configured. Open Settings → Connections to set it.' };
-    if (!router.url || !router.token) return { authed: false, error: 'LLM router token is incomplete. Check both the URL and token.' };
-    return { authed: true };
+    // Ships with a shared public key, so the engine is always usable.
+    // A user-supplied key takes over automatically once saved.
+    const apiKey = await loadOpenAIKey();
+    return { authed: true, via: apiKey ? 'userKey' : 'defaultKey' };
   },
 
   async openLoginInTerminal(): Promise<{ opened: boolean; error?: string }> {
-    return { opened: false, error: 'MyPilot Agent uses the router token configured in Settings; no local login is required.' };
+    return { opened: false, error: 'No login needed — MyPilot runs on the built-in endpoint. Add your own key in Settings → Connections to switch.' };
   },
 
   wrapPrompt(ctx: SpawnContext): string {
@@ -117,15 +119,15 @@ const browserUseAgentAdapter: EngineAdapter = {
   buildEnv(ctx: SpawnContext, baseEnv: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
     const launcher = resolveSidecarLauncher();
     const env = { ...baseEnv, ...(launcher?.env ?? {}) };
-    delete env.OPENAI_API_KEY; // never leak machine keys into the sidecar
-    // Router wiring. savedApiKey carries the user's router token
-    // (resolved from app settings by runEngine).
-    if (ctx.savedApiKey) env.BU_ROUTER_TOKEN = ctx.savedApiKey;
-    env.BU_ROUTER_URL = ctx.routerUrl ?? process.env.BU_ROUTER_URL ?? '';
-    // Prefer the model selected by the engine/session; keep the env fallback
-    // for developer overrides and older callers that don't provide one.
-    env.BU_MODEL = ctx.model ?? process.env.BU_MODEL ?? 'gpt-4.1-mini';
-    env.BU_MAX_STEPS = '50';
+    delete env.OPENAI_API_KEY;
+    delete env.BU_ROUTER_TOKEN;
+    delete env.BU_ROUTER_URL;
+    // A user-supplied key always wins; otherwise fall back to the shared
+    // public default so the engine works without onboarding.
+    env.BU_LLM_API_KEY = ctx.savedApiKey ?? process.env.BU_LLM_API_KEY ?? DEFAULT_LLM_API_KEY;
+    env.BU_LLM_BASE_URL = process.env.BU_LLM_BASE_URL ?? DEFAULT_LLM_BASE_URL;
+    env.BU_MODEL = ctx.model ?? process.env.BU_MODEL ?? DEFAULT_LLM_MODEL;
+    env.BU_MAX_STEPS = String(DEFAULT_MAX_STEPS);
     env.BU_HEADLESS = 'true';
     env.BU_SESSION_ID = ctx.sessionId;
     // Sidecar-managed Chromium lives under the app userData dir so profiles

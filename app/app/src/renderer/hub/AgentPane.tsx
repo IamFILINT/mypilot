@@ -1,11 +1,6 @@
 import React, { useCallback, useRef, useEffect, useState } from 'react';
 import { STATUS_LABEL } from './constants';
-import claudeCodeLogo from './claude-code-logo.svg';
-import openaiLogoDark from './openai-logo.svg';
-import openaiLogoLight from './openai-logo-light.svg';
-import opencodeLogoDark from './opencode-logo-dark.svg';
-import opencodeLogoLight from './opencode-logo-light.svg';
-import { useThemedAsset } from '../design/useThemedAsset';
+
 import type { AgentSession } from './types';
 
 function formatElapsed(createdAt: number): string {
@@ -31,11 +26,9 @@ function isApiKeyError(raw: string): boolean {
 
 function friendlyError(raw: string): string {
   const lower = raw.toLowerCase();
-  if (lower.includes('browsercode') || lower.includes('moonshot') || lower.includes('minimax') || lower.includes('qwen') || lower.includes('alibaba')) {
-    if (isApiKeyError(raw)) return 'BrowserCode provider API key is missing or invalid. Update it in Settings.';
-  }
-  if (lower.includes('credit balance is too low') || lower.includes('insufficient_quota')) return 'API credits exhausted. Please add credits to your Anthropic account.';
-  if (isApiKeyError(raw)) return 'Anthropic API key is missing or invalid. Update it in Settings.';
+  if (lower.includes('missing_api_key')) return 'OpenAI API key is required. Add it in Settings.';
+  if (lower.includes('credit balance is too low') || lower.includes('insufficient_quota')) return 'API credits exhausted. Please add credits to your OpenAI account.';
+  if (isApiKeyError(raw)) return 'OpenAI API key is missing or invalid. Update it in Settings.';
   if (lower.includes('rate_limit') || lower.includes('rate limit')) return 'Rate limited. Too many requests — try again in a moment.';
   if (lower.includes('overloaded') || lower.includes('529')) return 'API is overloaded. Try again shortly.';
   if (lower.includes('cancelled')) return 'Task was cancelled.';
@@ -147,8 +140,7 @@ interface AgentPaneProps {
 }
 
 export function AgentPane({ session, focused, onRerun, onResume, onPause, onDismiss, onCancel, onSelect, onOpenSettings, onOpenChat, shouldDetachBrowserOnUnmount }: AgentPaneProps): React.ReactElement {
-  const openaiLogo = useThemedAsset(openaiLogoDark, openaiLogoLight);
-  const opencodeLogo = useThemedAsset(opencodeLogoDark, opencodeLogoLight);
+
   const paneRef = useRef<HTMLDivElement>(null);
   const pendingUnmountDetachRef = useRef<number | null>(null);
   const [browserDead, setBrowserDead] = useState(false);
@@ -455,16 +447,7 @@ export function AgentPane({ session, focused, onRerun, onResume, onPause, onDism
         <span className={`pane__dot pane__dot--${session.status}`} />
         <div className="pane__title-group">
           <span className="pane__prompt">{session.prompt}</span>
-          {session.engine === 'codex' && (
-            <img className="pane__engine-icon" src={openaiLogo} alt="Codex" title="Codex" />
-          )}
-          {session.engine === 'browsercode' && (
-            <img className="pane__engine-icon" src={opencodeLogo} alt="BrowserCode" title="BrowserCode" />
-          )}
-          {session.engine === 'claude-code' && (
-            <img className="pane__engine-icon" src={claudeCodeLogo} alt="Claude Code" title="Claude Code" />
-          )}
-          {session.model && session.engine === 'browsercode' && (
+          {session.model && session.engine === 'browser-use-agent' && (
             <span className="pane__model-badge" title={`Model: ${session.model}`}>
               {session.model.includes('/') ? session.model.split('/').pop() : session.model}
             </span>

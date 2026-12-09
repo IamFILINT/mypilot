@@ -26,28 +26,7 @@ export interface InstallerSpawnSpec {
   spawnOptions: { windowsHide?: boolean };
 }
 
-const INSTALLERS: Record<string, InstallSpec> = {
-  'claude-code': {
-    displayName: 'Claude Code',
-    command: (platform) => {
-      if (platform === 'win32') return 'npm install -g @anthropic-ai/claude-code';
-      return 'curl -fsSL https://claude.ai/install.sh | bash';
-    },
-  },
-  codex: {
-    displayName: 'Codex',
-    command: () => 'npm install -g @openai/codex',
-  },
-  browsercode: {
-    displayName: 'BrowserCode',
-    command: (platform) => {
-      if (platform === 'win32') {
-        return 'curl -fsSL https://bcode.sh/install -o %TEMP%\\bcode-install.sh && bash %TEMP%\\bcode-install.sh';
-      }
-      return 'curl -fsSL https://bcode.sh/install | bash';
-    },
-  },
-};
+const INSTALLERS: Record<string, InstallSpec> = {};
 
 const INSTALL_TIMEOUT_MS = 10 * 60 * 1000;
 const OUTPUT_TAIL_LIMIT = 8192;

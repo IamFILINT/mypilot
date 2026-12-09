@@ -13,9 +13,7 @@ import { EnginePicker, EngineLogo } from './EnginePicker';
 import { AttachmentList, type AttachmentItem } from './chat-v2/Attachments';
 
 const ENGINE_DISPLAY_NAMES: Record<string, string> = {
-  'claude-code': 'Claude Code',
-  codex: 'Codex',
-  browsercode: 'BrowserCode',
+  'browser-use-agent': 'MyPilot Agent',
 };
 import {
   classifyAttachmentMime,
@@ -52,7 +50,7 @@ interface TaskInputProps {
 }
 
 const ENGINE_STORAGE_KEY = 'hub.selectedEngine';
-const DEFAULT_ENGINE = 'claude-code';
+const DEFAULT_ENGINE = 'browser-use-agent';
 
 function loadStoredEngine(): string {
   try {
@@ -302,7 +300,7 @@ export const TaskInput = forwardRef<TaskInputHandle, TaskInputProps>(function Ta
                 data-tooltip={`Engine can't be changed mid-run - locked to ${ENGINE_DISPLAY_NAMES[lockedEngine] ?? lockedEngine} for this session`}
               >
                 <span className="engine-picker__toggle engine-picker__toggle--readonly">
-                  <EngineLogo id={lockedEngine} />
+                  <EngineLogo />
                   <span className="engine-picker__name">{ENGINE_DISPLAY_NAMES[lockedEngine] ?? lockedEngine}</span>
                 </span>
               </span>
