@@ -698,6 +698,26 @@ jobs:
           echo "Prepared Linux release assets:"
           ls -la linux-release-assets
 
+      - name: Sign Linux artifacts with GPG
+        if: ${{ secrets.LINUX_GPG_PRIVATE_KEY != '' && secrets.LINUX_GPG_PASSPHRASE != '' }}
+        shell: bash
+        env:
+          LINUX_GPG_PRIVATE_KEY: ${{ secrets.LINUX_GPG_PRIVATE_KEY }}
+          LINUX_GPG_PASSPHRASE: ${{ secrets.LINUX_GPG_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          mkdir -p "$GNUPGHOME" && chmod 700 "$GNUPGHOME"
+          echo "$LINUX_GPG_PRIVATE_KEY" | gpg --batch --import
+          for f in linux-release-assets/*.AppImage linux-release-assets/*.deb linux-release-assets/*.rpm; do
+            [[ -f "$f" ]] || continue
+            gpg --batch --yes --pinentry-mode loopback \
+                --passphrase "$LINUX_GPG_PASSPHRASE" \
+                --armor --detach-sign -o "${f}.asc" "$f"
+          done
+          echo "Signed artifacts:"
+          ls -la linux-release-assets/*.asc
+
       - name: Upload Linux artifact (backup)
         uses: actions/upload-artifact@v7
         with:
