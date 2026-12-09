@@ -91,8 +91,8 @@ Prefer read-only SQLite queries while the app is running.
 Use the first-class local task runner when the app is already running:
 
 ```bash
-task agent:run PROMPT="open example.com and report the title" ENGINE=codex
-task agent:run PROMPT="open example.com and report the title" ENGINE=codex JSON=1
+task agent:run PROMPT="open example.com and report the title"
+task agent:run PROMPT="open example.com and report the title" JSON=1
 ```
 
 This reads `<userData>/local-task-server.json` and submits through the

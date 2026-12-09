@@ -46,8 +46,7 @@
     <!--
         com.apple.security.cs.allow-dyld-environment-variables
         node-pty's spawn-helper reads DYLD_* vars on launch. Without this,
-        spawning subprocess CLIs (claude, codex) silently fails under
-        hardened runtime.
+        spawning the agent subprocess silently fails under hardened runtime.
     -->
     <key>com.apple.security.cs.allow-dyld-environment-variables</key>
     <true/>
@@ -55,7 +54,7 @@
     <!--
         com.apple.security.inherit
         Child processes inherit the parent's sandbox/entitlements. Needed
-        so spawned CLIs (claude, codex) keep network + file access.
+        so the agent subprocess keeps network + file access.
     -->
     <key>com.apple.security.inherit</key>
     <true/>

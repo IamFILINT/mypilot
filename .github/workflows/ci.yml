@@ -121,10 +121,9 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 10
     # Guards the Windows-only regression where cmd.exe + .cmd shims mangle
-    # multi-line prompts passed via argv (codex saw second word as an
-    # unexpected positional). The fix routes the prompt through stdin; this
-    # job runs the smoke test that verifies the round-trip on a real
-    # cmd.exe.
+    # multi-line prompts passed via argv. The fix routes the prompt through
+    # stdin; this job runs the smoke test that verifies the round-trip on a
+    # real cmd.exe.
     steps:
       - uses: actions/checkout@v6
 
@@ -143,7 +142,7 @@ jobs:
 
       - name: Run Windows-only spawn tests
         working-directory: app/app
-        run: yarn vitest run tests/unit/hl/codexStdinWindows.test.ts
+        run: yarn vitest run tests/unit/hl/cliSpawn.test.ts
 
   linux-spawn:
     name: Linux spawn smoke (POSIX shim)
@@ -170,7 +169,7 @@ jobs:
 
       - name: Run Linux-only spawn tests
         working-directory: app/app
-        run: yarn vitest run tests/unit/hl/codexStdinLinux.test.ts
+        run: yarn vitest run tests/unit/hl/cliSpawn.test.ts
 
   sidecar:
     name: Python sidecar (pytest)
