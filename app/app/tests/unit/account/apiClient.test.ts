@@ -133,20 +133,4 @@ describe('account api client', () => {
     expect(url).toBe(`${BASE}/v1/usage/summary?period=2026-09`);
   });
 
-  it('posts the rotate flag when rotating provisioning', async () => {
-    const fetchImpl = vi.fn(async () =>
-      jsonResponse({
-        routerUrl: 'https://api.test.invalid/v1',
-        routerToken: 'sk-abc',
-        label: 'MyPilot Desktop',
-        provisionedAt: '2026-09-01T00:00:00Z',
-      }),
-    );
-    const client = new AccountApiClient({ baseUrl: BASE, fetchImpl: fetchImpl as unknown as typeof fetch });
-
-    const result = await client.provision('tok', true);
-    expect(result.ok).toBe(true);
-    const [, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
-    expect(JSON.parse(init.body as string)).toEqual({ rotate: true });
   });
-});

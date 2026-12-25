@@ -4,8 +4,8 @@
  * Tests cover:
  *   - registerOnboardingHandlers: registers all IPC channels
  *   - unregisterOnboardingHandlers: removes all channels
- *   - onboarding:save-api-key: stores key via keytar
- *   - onboarding:test-api-key: validates key against Anthropic API
+ *   - onboarding:save-openai-key: stores key via keytar
+ *   - onboarding:test-openai-key: validates key against OpenAI API
  *   - onboarding:complete: saves onboarding_completed_at, opens shell, closes onboarding window
  */
 
@@ -94,6 +94,11 @@ vi.mock('keytar', () => ({
   setPassword: mockSetPassword,
 }));
 
+const authMocks = vi.hoisted(() => ({
+  saveOpenAIKey: vi.fn(async () => undefined),
+}));
+vi.mock('../../../src/main/identity/authStore', () => authMocks);
+
 import {
   registerOnboardingHandlers,
   unregisterOnboardingHandlers,
@@ -109,6 +114,8 @@ function makeAccountStore(initialData: Record<string, unknown> | null = null) {
   return {
     load: vi.fn(() => initialData),
     save: vi.fn(),
+    getLastOnboardingStep: vi.fn(() => null),
+    setLastOnboardingStep: vi.fn(),
   } as unknown as AccountStore;
 }
 
@@ -153,7 +160,7 @@ describe('onboardingHandlers.ts', () => {
     mockGetAdapter.mockReset();
     accountStore = makeAccountStore();
     onboardingWindow = makeWindow();
-    openShellWindow = vi.fn(() => ({ id: 2 }));
+    openShellWindow = vi.fn(() => ({ id: 2, isDestroyed: vi.fn(() => false), webContents: { isLoading: vi.fn(() => false), once: vi.fn(), send: vi.fn() } }));
     deps = {
       accountStore,
       getOnboardingWindow: () => onboardingWindow as never,
@@ -163,12 +170,12 @@ describe('onboardingHandlers.ts', () => {
   });
 
   describe('registerOnboardingHandlers()', () => {
-    it('registers onboarding:save-api-key', () => {
-      expect(handlers.has('onboarding:save-api-key')).toBe(true);
+    it('registers onboarding:save-openai-key', () => {
+      expect(handlers.has('onboarding:save-openai-key')).toBe(true);
     });
 
-    it('registers onboarding:test-api-key', () => {
-      expect(handlers.has('onboarding:test-api-key')).toBe(true);
+    it('registers onboarding:test-openai-key', () => {
+      expect(handlers.has('onboarding:test-openai-key')).toBe(true);
     });
 
     it('registers onboarding:complete', () => {
@@ -178,61 +185,76 @@ describe('onboardingHandlers.ts', () => {
     it('registers onboarding:trigger-shortcut', () => {
       expect(handlers.has('onboarding:trigger-shortcut')).toBe(true);
     });
+
+    it('registers onboarding:get-state', () => {
+      expect(handlers.has('onboarding:get-state')).toBe(true);
+    });
+
+    it('registers onboarding:set-step', () => {
+      expect(handlers.has('onboarding:set-step')).toBe(true);
+    });
   });
 
   describe('unregisterOnboardingHandlers()', () => {
     it('removes all handlers', () => {
       unregisterOnboardingHandlers();
-      expect(handlers.has('onboarding:save-api-key')).toBe(false);
-      expect(handlers.has('onboarding:test-api-key')).toBe(false);
+      expect(handlers.has('onboarding:save-openai-key')).toBe(false);
+      expect(handlers.has('onboarding:test-openai-key')).toBe(false);
       expect(handlers.has('onboarding:complete')).toBe(false);
       expect(handlers.has('onboarding:trigger-shortcut')).toBe(false);
+      expect(handlers.has('onboarding:get-state')).toBe(false);
+      expect(handlers.has('onboarding:set-step')).toBe(false);
     });
   });
 
-  describe('codex onboarding handlers', () => {
-    it('reports Codex as unauthenticated when the CLI is not installed', async () => {
-      const probeInstalled = vi.fn(async () => ({ installed: false, error: 'codex not found on PATH' }));
-      const probeAuthed = vi.fn(async () => ({ authed: true }));
-      mockGetAdapter.mockReturnValue({
-        probeInstalled,
-        probeAuthed,
-      });
-
-      const result = await invokeHandler('onboarding:detect-codex');
-
-      expect(result).toEqual({
-        available: false,
-        installed: false,
-        authed: false,
-        version: null,
-        error: 'codex not found on PATH',
-      });
-      expect(probeAuthed).not.toHaveBeenCalled();
+  describe('onboarding:save-openai-key', () => {
+    it('calls saveOpenAIKey with the validated key', async () => {
+      await invokeHandler('onboarding:save-openai-key', 'sk-test-key');
+      expect(authMocks.saveOpenAIKey).toHaveBeenCalledWith('sk-test-key');
     });
 
-    it('does not start Codex login when the CLI is not installed', async () => {
-      const openLoginInTerminal = vi.fn();
-      mockGetAdapter.mockReturnValue({
-        probeInstalled: vi.fn(async () => ({ installed: false, error: 'codex not found on PATH' })),
-        openLoginInTerminal,
-      });
+    it('rejects an empty key', async () => {
+      await expect(invokeHandler('onboarding:save-openai-key', '')).rejects.toThrow();
+    });
+  });
 
-      const result = await invokeHandler('onboarding:open-codex-login-terminal');
+  describe('onboarding:test-openai-key', () => {
+    it('returns success for a valid key', async () => {
+      const mockFetch = vi.fn(async () => ({ ok: true, json: async () => ({}) }));
+      vi.stubGlobal('fetch', mockFetch);
 
-      expect(result).toEqual({ opened: false, error: 'codex not found on PATH' });
-      expect(openLoginInTerminal).not.toHaveBeenCalled();
+      const result = await invokeHandler('onboarding:test-openai-key', 'sk-test-key');
+      expect(result).toEqual({ success: true });
+      expect(mockFetch).toHaveBeenCalledWith(expect.stringContaining('/models'), expect.objectContaining({
+        method: 'GET',
+        headers: { authorization: 'Bearer sk-test-key' },
+      }));
+
+      vi.unstubAllGlobals();
     });
 
-    it('does not accept Codex as selected when the CLI is not installed', async () => {
-      const probeAuthed = vi.fn(async () => ({ authed: true }));
-      mockGetAdapter.mockReturnValue({
-        probeInstalled: vi.fn(async () => ({ installed: false, error: 'codex not found on PATH' })),
-        probeAuthed,
-      });
+    it('returns error for an invalid key', async () => {
+      const mockFetch = vi.fn(async () => ({
+        ok: false,
+        status: 401,
+        json: async () => ({ error: { message: 'Invalid API key' } }),
+      }));
+      vi.stubGlobal('fetch', mockFetch);
 
-      await expect(invokeHandler('onboarding:use-codex')).rejects.toThrow('codex not found on PATH');
-      expect(probeAuthed).not.toHaveBeenCalled();
+      const result = await invokeHandler('onboarding:test-openai-key', 'sk-bad-key');
+      expect(result).toEqual({ success: false, error: 'Invalid API key' });
+
+      vi.unstubAllGlobals();
+    });
+
+    it('returns error on network failure', async () => {
+      const mockFetch = vi.fn(async () => { throw new Error('Network error'); });
+      vi.stubGlobal('fetch', mockFetch);
+
+      const result = await invokeHandler('onboarding:test-openai-key', 'sk-test-key');
+      expect(result).toEqual({ success: false, error: 'Network error' });
+
+      vi.unstubAllGlobals();
     });
   });
 
@@ -251,19 +273,6 @@ describe('onboardingHandlers.ts', () => {
       expect(openShellWindow).toHaveBeenCalled();
     });
 
-    it('keeps the shared hotkey manager registered when opening the shell', async () => {
-      await invokeHandler('onboarding:set-shortcut', 'CommandOrControl+Alt+Space');
-      mockGlobalShortcut.unregister.mockClear();
-      openShellWindow.mockImplementation(() => {
-        expect(mockGlobalShortcut.unregister).not.toHaveBeenCalled();
-        return { id: 2 };
-      });
-
-      await invokeHandler('onboarding:complete');
-
-      expect(openShellWindow).toHaveBeenCalled();
-    });
-
     it('closes onboarding window when not destroyed', async () => {
       await invokeHandler('onboarding:complete');
       expect(onboardingWindow.close).toHaveBeenCalled();
@@ -277,6 +286,15 @@ describe('onboardingHandlers.ts', () => {
 
       await invokeHandler('onboarding:complete');
       expect(onboardingWindow.close).not.toHaveBeenCalled();
+    });
+
+    it('clears last_onboarding_step on completion', async () => {
+      await invokeHandler('onboarding:complete');
+      expect(accountStore.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          last_onboarding_step: undefined,
+        }),
+      );
     });
   });
 

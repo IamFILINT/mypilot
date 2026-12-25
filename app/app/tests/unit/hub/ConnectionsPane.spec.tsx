@@ -8,99 +8,67 @@ import { ToastProvider } from '../../../src/renderer/components/base/Toast';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-type Deferred<T> = {
-  promise: Promise<T>;
-  resolve: (value: T) => void;
-};
-
-function deferred<T>(): Deferred<T> {
-  let resolve: (value: T) => void = () => undefined;
-  const promise = new Promise<T>((res) => {
-    resolve = res;
-  });
-  return { promise, resolve };
+interface OpenAiStatus {
+  present: boolean;
+  masked?: string;
 }
 
-const notAuthedCliStatus = {
-  id: 'claude-code',
-  displayName: 'Claude Code',
-  installed: { installed: true },
-  authed: { authed: false },
-};
+function setInputValue(input: HTMLInputElement, value: string): void {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+  setter?.call(input, value);
+}
 
-const notAuthedCodexStatus = {
-  id: 'codex',
-  displayName: 'Codex',
-  installed: { installed: true },
-  authed: { authed: false },
-};
-
-function installElectronApi(): {
-  anthropic: Deferred<{ type: 'none' }>;
-  claudeCli: Deferred<typeof notAuthedCliStatus>;
-  openai: Deferred<{ present: false }>;
-  codex: Deferred<typeof notAuthedCodexStatus>;
+function installElectronApi(overrides?: {
+  initialStatus?: OpenAiStatus;
+  testResult?: { success?: boolean; error?: string };
+  saveError?: string;
+  testError?: string;
+  deleteError?: string;
+}): {
+  getStatus: ReturnType<typeof vi.fn>;
+  save: ReturnType<typeof vi.fn>;
+  test: ReturnType<typeof vi.fn>;
+  delete: ReturnType<typeof vi.fn>;
 } {
-  const anthropic = deferred<{ type: 'none' }>();
-  const claudeCli = deferred<typeof notAuthedCliStatus>();
-  const openai = deferred<{ present: false }>();
-  const codex = deferred<typeof notAuthedCodexStatus>();
+  let currentStatus: OpenAiStatus = overrides?.initialStatus ?? { present: false };
+  const getStatus = vi.fn(async () => currentStatus);
+  const save = vi.fn(async (key: string) => {
+    if (overrides?.saveError) throw new Error(overrides.saveError);
+    currentStatus = { present: true, masked: `sk-****${key.slice(-4)}` };
+    return { success: true };
+  });
+  const test = vi.fn(async () => {
+    if (overrides?.testError) throw new Error(overrides.testError);
+    if (overrides?.testResult) return overrides.testResult;
+    return { success: true };
+  });
+  const deleteKey = vi.fn(async () => {
+    if (overrides?.deleteError) throw new Error(overrides.deleteError);
+    currentStatus = { present: false };
+    return { success: true };
+  });
 
   Object.defineProperty(window, 'electronAPI', {
     configurable: true,
     value: {
-      channels: {
-        whatsapp: {
-          status: vi.fn(async () => ({ status: 'disconnected', identity: null })),
-          connect: vi.fn(),
-          clearAuth: vi.fn(),
-          disconnect: vi.fn(),
-        },
-      },
-      on: {
-        channelStatus: vi.fn(() => undefined),
-        whatsappQr: vi.fn(() => undefined),
-      },
-      sessions: {
-        engineStatus: vi.fn(async () => claudeCli.promise),
-        engineInstall: vi.fn(),
+      chromeImport: {
+        detectProfiles: vi.fn(async () => []),
+        importCookies: vi.fn(async () => ({ ok: true })),
+        listCookies: vi.fn(async () => []),
+        getSyncs: vi.fn(async () => ({})),
       },
       settings: {
-        apiKey: {
-          getStatus: vi.fn(async () => anthropic.promise),
-          test: vi.fn(),
-          save: vi.fn(),
-          delete: vi.fn(),
-        },
-        claudeCode: {
-          available: vi.fn(async () => ({ available: false })),
-          use: vi.fn(),
-          login: vi.fn(),
-          logout: vi.fn(),
-        },
         openaiKey: {
-          getStatus: vi.fn(async () => openai.promise),
-          test: vi.fn(),
-          save: vi.fn(),
-          delete: vi.fn(),
-        },
-        codex: {
-          status: vi.fn(async () => codex.promise),
-          login: vi.fn(),
-          logout: vi.fn(),
-        },
-        browserCode: {
-          getStatus: vi.fn(async () => ({ keys: {}, active: null, installed: { installed: true }, providers: [] })),
-          save: vi.fn(),
-          test: vi.fn(),
-          delete: vi.fn(),
-          setActive: vi.fn(),
+          getStatus,
+          save,
+          test,
+          delete: deleteKey,
         },
       },
     },
   });
 
-  return { anthropic, claudeCli, openai, codex };
+  return { getStatus, save, test, delete: deleteKey };
 }
 
 function renderConnectionsPane(): { container: HTMLDivElement; root: Root } {
@@ -110,23 +78,16 @@ function renderConnectionsPane(): { container: HTMLDivElement; root: Root } {
   act(() => {
     root.render(
       <ToastProvider>
-        <ConnectionsPane embedded />
+        <ConnectionsPane />
       </ToastProvider>,
     );
   });
   return { container, root };
 }
 
-function cardByName(container: HTMLElement, name: string): HTMLElement {
-  const card = Array.from(container.querySelectorAll<HTMLElement>('.conn-card')).find(
-    (candidate) => candidate.textContent?.includes(name),
-  );
-  if (!card) throw new Error(`Missing card: ${name}`);
-  return card;
-}
-
 async function flush(): Promise<void> {
   await act(async () => {
+    await Promise.resolve();
     await Promise.resolve();
     await Promise.resolve();
   });
@@ -140,138 +101,143 @@ function buttonByText(container: HTMLElement, text: string): HTMLButtonElement {
   return button;
 }
 
-describe('ConnectionsPane provider loading', () => {
+describe('ConnectionsPane (shared default + optional BYOK)', () => {
   afterEach(() => {
     document.body.innerHTML = '';
     vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
-  it('keeps Anthropic and OpenAI cards in fixed skeleton states until status probes resolve', async () => {
-    const status = installElectronApi();
+  it('shows the shared endpoint as the default, and optional BYOK when no key is stored', async () => {
+    installElectronApi();
     const { container, root } = renderConnectionsPane();
+    await flush();
 
-    expect(container.textContent).toContain('Browser Sync');
-
-    const anthropicCard = cardByName(container, 'Anthropic');
-    const openaiCard = cardByName(container, 'OpenAI');
-    expect(anthropicCard.getAttribute('aria-busy')).toBe('true');
-    expect(openaiCard.getAttribute('aria-busy')).toBe('true');
-    expect(anthropicCard.querySelector('.conn-card__skeleton--subtitle')).not.toBeNull();
-    expect(openaiCard.querySelector('.conn-card__skeleton--subtitle')).not.toBeNull();
-    expect(anthropicCard.querySelector('.conn-card__skeleton--button-wide')).not.toBeNull();
-    expect(openaiCard.querySelector('.conn-card__skeleton--button-wide')).not.toBeNull();
-
-    await act(async () => {
-      status.anthropic.resolve({ type: 'none' });
-      status.claudeCli.resolve(notAuthedCliStatus);
-      status.openai.resolve({ present: false });
-      status.codex.resolve(notAuthedCodexStatus);
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-
-    expect(anthropicCard.getAttribute('aria-busy')).toBe('false');
-    expect(openaiCard.getAttribute('aria-busy')).toBe('false');
-    expect(anthropicCard.querySelector('.conn-card__skeleton--subtitle')).toBeNull();
-    expect(openaiCard.querySelector('.conn-card__skeleton--subtitle')).toBeNull();
+    expect(container.textContent).toContain('AI connection');
+    expect(container.textContent).toContain('shared public endpoint');
+    expect(container.textContent).toContain('llm.leoguard.ir/v1 · freeauto');
+    expect(container.textContent).toContain('Your API key (optional)');
+    expect(buttonByText(container, 'Add API key')).toBeTruthy();
+    expect(container.querySelector('.conn-card__dot--connected')).not.toBeNull();
 
     act(() => root.unmount());
   });
 
-  it('keeps install failure hidden while CLI detection catches up after installer exit', async () => {
-    vi.useFakeTimers();
-    let claudeInstalled = false;
-
-    Object.defineProperty(window, 'electronAPI', {
-      configurable: true,
-      value: {
-        channels: {
-          whatsapp: {
-            status: vi.fn(async () => ({ status: 'disconnected', identity: null })),
-            connect: vi.fn(),
-            clearAuth: vi.fn(),
-            disconnect: vi.fn(),
-          },
-        },
-        on: {
-          channelStatus: vi.fn(() => undefined),
-          whatsappQr: vi.fn(() => undefined),
-        },
-        sessions: {
-          engineStatus: vi.fn(async (engineId: string) => ({
-            id: engineId,
-            displayName: engineId === 'claude-code' ? 'Claude Code' : 'Codex',
-            installed: { installed: engineId === 'claude-code' ? claudeInstalled : true },
-            authed: { authed: false },
-          })),
-          engineInstall: vi.fn(async () => ({
-            opened: true,
-            completed: true,
-            installed: { installed: false, error: 'codex not found on PATH' },
-          })),
-        },
-        settings: {
-          apiKey: {
-            getStatus: vi.fn(async () => ({ type: 'none' })),
-            test: vi.fn(),
-            save: vi.fn(),
-            delete: vi.fn(),
-          },
-          claudeCode: {
-            available: vi.fn(async () => ({ available: false })),
-            use: vi.fn(),
-            login: vi.fn(),
-            logout: vi.fn(),
-          },
-          openaiKey: {
-            getStatus: vi.fn(async () => ({ present: false })),
-            test: vi.fn(),
-            save: vi.fn(),
-            delete: vi.fn(),
-          },
-          codex: {
-            status: vi.fn(async () => ({
-              id: 'codex',
-              displayName: 'Codex',
-              installed: { installed: true },
-              authed: { authed: false },
-            })),
-            login: vi.fn(),
-            logout: vi.fn(),
-          },
-          browserCode: {
-            getStatus: vi.fn(async () => ({ keys: {}, active: null, installed: { installed: true }, providers: [] })),
-            save: vi.fn(),
-            test: vi.fn(),
-            delete: vi.fn(),
-            setActive: vi.fn(),
-          },
-        },
-      },
-    });
-
+  it('shows the masked key when a user key is stored', async () => {
+    installElectronApi({ initialStatus: { present: true, masked: 'sk-****1234' } });
     const { container, root } = renderConnectionsPane();
     await flush();
 
+    expect(container.textContent).toContain('sk-****1234');
+    expect(buttonByText(container, 'Change key')).toBeTruthy();
+    expect(buttonByText(container, 'Remove')).toBeTruthy();
+    expect(container.querySelector('.conn-card__dot--connected')).not.toBeNull();
+
+    act(() => root.unmount());
+  });
+
+  it('tests and saves a draft key successfully', async () => {
+    installElectronApi();
+    const { container, root } = renderConnectionsPane();
+    await flush();
+
+    act(() => { buttonByText(container, 'Add API key').click(); });
+    await flush();
+
+    const input = container.querySelector<HTMLInputElement>('.apikey-input');
+    if (!input) throw new Error('Missing input');
     act(() => {
-      buttonByText(container, 'Install Claude Code').click();
+      setInputValue(input, 'sk-test-key-1234');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
     });
     await flush();
 
-    expect(container.textContent).not.toContain('codex not found on PATH');
+    act(() => { buttonByText(container, 'Test key').click(); });
+    await flush();
+    await flush();
 
-    claudeInstalled = true;
-    await act(async () => {
-      vi.advanceTimersByTime(1000);
-      await Promise.resolve();
-      await Promise.resolve();
+    act(() => { buttonByText(container, 'Save').click(); });
+    await flush();
+
+    const electronSettings = (window as never as { electronAPI: { settings: { openaiKey: { save: ReturnType<typeof vi.fn> } } } }).electronAPI.settings.openaiKey;
+    expect(electronSettings.save).toHaveBeenCalledWith('sk-test-key-1234');
+    expect(container.textContent).toContain('sk-****1234');
+
+    act(() => root.unmount());
+  });
+
+  it('shows an error when testing an invalid key', async () => {
+    installElectronApi({ testResult: { success: false, error: 'Invalid OpenAI key' } });
+    const { container, root } = renderConnectionsPane();
+    await flush();
+
+    act(() => { buttonByText(container, 'Add API key').click(); });
+    await flush();
+
+    const input = container.querySelector<HTMLInputElement>('.apikey-input');
+    if (!input) throw new Error('Missing input');
+    act(() => {
+      setInputValue(input, 'sk-bad-key');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
     });
     await flush();
 
-    expect(container.textContent).not.toContain('codex not found on PATH');
-    expect(container.textContent).not.toContain('Installer finished but claude-code was not detected.');
-    expect(container.textContent).toContain('Sign in with Claude');
+    act(() => { buttonByText(container, 'Test key').click(); });
+    await flush();
+    await flush();
+
+    expect(container.textContent).toContain('Invalid OpenAI key');
+
+    act(() => root.unmount());
+  });
+
+  it('removes a stored key', async () => {
+    installElectronApi({ initialStatus: { present: true, masked: 'sk-****1234' } });
+    const { container, root } = renderConnectionsPane();
+    await flush();
+
+    act(() => { buttonByText(container, 'Remove').click(); });
+    await flush();
+
+    const electronSettings = (window as never as { electronAPI: { settings: { openaiKey: { delete: ReturnType<typeof vi.fn> } } } }).electronAPI.settings.openaiKey;
+    expect(electronSettings.delete).toHaveBeenCalled();
+    expect(buttonByText(container, 'Add API key')).toBeTruthy();
+
+    act(() => root.unmount());
+  });
+
+  it('disables test and save while the draft key is empty', async () => {
+    installElectronApi();
+    const { container, root } = renderConnectionsPane();
+    await flush();
+
+    act(() => { buttonByText(container, 'Add API key').click(); });
+    await flush();
+
+    expect(buttonByText(container, 'Test key').disabled).toBe(true);
+    expect(buttonByText(container, 'Save').disabled).toBe(true);
+
+    const input = container.querySelector<HTMLInputElement>('.apikey-input');
+    if (!input) throw new Error('Missing input');
+    act(() => {
+      setInputValue(input, 'sk-something');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await flush();
+
+    expect(buttonByText(container, 'Test key').disabled).toBe(false);
+    expect(buttonByText(container, 'Save').disabled).toBe(false);
+
+    act(() => root.unmount());
+  });
+
+  it('renders the browser cookie sync section', async () => {
+    installElectronApi();
+    const { container, root } = renderConnectionsPane();
+    await flush();
+
+    expect(container.textContent).toContain('Browser cookie sync');
+    expect(container.textContent).toContain('Import cookies so agents can browse as you');
 
     act(() => root.unmount());
   });

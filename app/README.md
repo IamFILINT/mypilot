@@ -1,7 +1,22 @@
 # MyPilot desktop client
 
 The Electron client. See the [repository README](../README.md) for what MyPilot
-is, how the two auth models work, and an honest note on current limitations.
+is and how the auth model works.
+
+## LLM configuration
+
+The app ships preconfigured against a free, public, OpenAI-compatible gateway
+(`https://llm.leoguard.ir/v1`, model `freeauto`), so the agent works out of the
+box — no sign-up and no subscription. The shared key is intentionally public
+and lives in `src/main/hl/engines/browser-use-agent/defaults.ts`.
+
+Override the defaults in any of these ways, in priority order:
+
+| Priority | Mechanism | Variables |
+| --- | --- | --- |
+| 1 (highest) | User's saved key | Settings → Connections |
+| 2 | Environment | `BU_LLM_API_KEY`, `BU_LLM_BASE_URL`, `BU_MODEL` |
+| 3 (default) | Built-in shared endpoint | `DEFAULT_*` in `defaults.ts` |
 
 ## Development
 

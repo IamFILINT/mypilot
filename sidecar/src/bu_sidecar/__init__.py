@@ -184,22 +184,32 @@ async def run() -> None:
     )
 
 
-def build_llm():
-    """LLM pointed at the operator's one-api router (OpenAI-compatible).
+# Default OpenAI-compatible gateway. This endpoint is public and shared by
+# every install of MyPilot, so the agent works with no sign-up and no
+# subscription. All three values are overridable via env vars, and a
+# user-supplied key saved in the app always takes precedence.
+DEFAULT_BASE_URL = "https://llm.leoguard.ir/v1"
+DEFAULT_MODEL = "freeauto"
 
-    The user never sees a provider key: the sidecar only holds a router
-    token scoped to their account, injected as BU_ROUTER_TOKEN.
+
+def build_llm():
+    """Build the OpenAI-compatible LLM used by the agent.
+
+    BYOK is the only supported path: the app injects the user's API key as
+    ``BU_LLM_API_KEY`` (or the shared public default when the user has not
+    supplied one). An OpenAI-compatible router URL may also be supplied for
+    self-hosting, but it is never required for BYOK.
     """
     from browser_use import ChatOpenAI
 
-    token = env("BU_ROUTER_TOKEN")
-    base_url = env("BU_ROUTER_URL")
+    token = env("BU_LLM_API_KEY") or env("BU_ROUTER_TOKEN")
+    base_url = env("BU_LLM_BASE_URL") or env("BU_ROUTER_URL") or DEFAULT_BASE_URL
     if not token:
-        raise SidecarError("missing_router_token")
+        raise SidecarError("missing_api_key")
     if not base_url:
-        raise SidecarError("missing_router_url")
+        raise SidecarError("missing_api_base_url")
     return ChatOpenAI(
-        model=env("BU_MODEL", default="gpt-4.1-mini"),
+        model=env("BU_MODEL", default=DEFAULT_MODEL),
         api_key=token,
         base_url=base_url,
     )

@@ -4,9 +4,8 @@ import { persist } from 'zustand/middleware';
 
 /**
  * Cycling "Working" verb shown next to the spinner while an agent is busy.
- * Inspired by jaehongpark-agent/claude-code-spinner-verbs - playful gerunds
- * that rotate every few seconds so a long-running task feels alive instead
- * of stuck on one word.
+ * Playful gerunds rotate every few seconds so a long-running task feels alive
+ * instead of stuck on one word.
  *
  * All presets are pure data - add a new key to PRESETS and it appears in
  * Settings automatically. The "custom" key is reserved for the user's own

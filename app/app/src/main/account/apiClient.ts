@@ -12,13 +12,11 @@ import {
   AuthSessionResponseSchema,
   AuthStartResponseSchema,
   ErrorCodeSchema,
-  ProvisionResponseSchema,
   QuotaVerdictSchema,
   UsageIngestResponseSchema,
   UsageSummaryResponseSchema,
   type AuthSessionResponse,
   type AuthStartResponse,
-  type ProvisionResponse,
   type QuotaVerdict,
   type UsageIngestResponse,
   type UsageSummaryResponse,
@@ -192,15 +190,6 @@ export class AccountApiClient {
   logout(token: string): Promise<AccountApiResult<null>> {
     return this.request('/v1/auth/session', { safeParse: () => ({ success: true, data: null as null }) }, {
       method: 'DELETE',
-      token,
-    });
-  }
-
-  /** Fetch (or rotate) the router credentials for the signed-in account. */
-  provision(token: string, rotate = false): Promise<AccountApiResult<ProvisionResponse>> {
-    return this.request('/v1/provision', ProvisionResponseSchema, {
-      method: 'POST',
-      body: { rotate },
       token,
     });
   }

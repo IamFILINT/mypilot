@@ -1,40 +1,35 @@
 # MyPilot — Current State
 
-**Generated:** 2026-11-30 (full fork-remnant sweep + CI/release/hardening + lint warning cleanup)
-**Branch:** `fix/branding-ci-hardening`
-**CI:** run `46378535739` — all 7 jobs green, 0 ESLint problems
+**Generated:** 2026-12-08 (single-engine BYOK migration — browser-use-agent only)
+**Branch:** `feat/browser-use-byok`
+**CI:** pending (run on push)
 
 ---
 
 ## Test Suite Results
 
-Verified on GitHub Actions (x64) in run `46378535739`, with all 7 jobs green.
-Reproduced locally on Android/arm64 where noted.
+Tests were last verified on GitHub Actions (x64) in run `46378535739` before
+this migration. This branch has NOT yet been re-verified — run CI after push.
 
-| Suite | Runner | Result | Count | Notes |
-|---|---|---|---|---|
-| Unit + Integration | Vitest | PASS | 92 files passed, 2 skipped | zero failures on x64 |
-| Python sidecar | pytest | PASS | 23/23 | 1 test file (test_recovery.py) |
-| TypeScript typecheck | tsc | PASS | 0 errors | tsc --noEmit |
-| ESLint | eslint | PASS | 0 errors | crashes locally (ARM64), fine on x64 |
-| db:schema:check | ts-node + vitest | PASS | — | asserts SessionDb schema manifest |
-| E2E (Playwright) | ubuntu-24.04 | ✓ PASS | — | no silent skips; falls back to upstream browser-use when `BROWSER_USE_URL` is unset |
+| Suite | Runner | Last known | Notes |
+|---|---|---|---|
+| Unit + Integration | Vitest | pending | Rewritten for single engine; not yet executed on CI |
+| Python sidecar | pytest | pending | `build_llm()` defaults changed |
+| TypeScript typecheck | tsc | pending | `providerId`/`routerUrl` removed from `SpawnContext` |
+| ESLint | eslint | pending | Stale imports removed |
+| db:schema:check | ts-node + vitest | pending | Unchanged |
+| E2E (Playwright) | ubuntu-24.04 | pending | Unchanged |
 
-The 22 unit failures seen on an Android/arm64 host are environmental, not
-code defects: `better-sqlite3` and `node-pty` have no prebuilt bindings for
-that platform, and jsdom's `window.localStorage` is inert under Node 26 there.
-All of them pass on x64 once the native modules build.
-
-ESLint additionally aborts with SIGILL on ARM64 — `unrs-resolver` ships a
-native binary incompatible with this CPU. This is why lint runs in CI rather
-than locally.
+Android/arm64 note (unchanged): `better-sqlite3`, `node-pty`, and `unrs-resolver`
+have no usable ARM64 prebuilt binaries, so unit tests and ESLint must run on
+x64 CI. This is environmental, not a code defect.
 
 ---
 
 ## Architecture
 
 ### Desktop (Electron + Vite)
-- **Main process:** `src/main/index.ts` (~2266 lines), `src/main/sessions/`, `src/main/hl/engines/`
+- **Main process:** `src/main/index.ts`, `src/main/sessions/`, `src/main/hl/engines/`
 - **Renderer:** `src/renderer/hub/`, `src/renderer/chat-v2/`
 - **Preload bridges:** `src/preload/shell.ts`, `pill.ts`, `popup.ts`, `logs.ts`, `onboarding.ts`
 - **Shared types:** `src/shared/session-schemas.ts` (Zod)
@@ -45,11 +40,17 @@ than locally.
 - **Skills:** `sidecar/src/bu_sidecar/skills.py`
 - **Tests:** `sidecar/tests/test_recovery.py`
 
-### Engine Adapters
-- **Claude Code:** `claude-code/adapter.ts` — `claude -p --output-format stream-json`
-- **Codex:** `codex/adapter.ts` — `codex exec --json`
-- **BrowserCode:** `browsercode/adapter.ts` — `bcode run --format json`
-- **Browser Use Agent:** `browser-use-agent/adapter.ts` — Python sidecar via NDJSON
+### Engine Adapters (single engine)
+- **MyPilot Agent:** `src/main/hl/engines/browser-use-agent/adapter.ts` — Python sidecar via NDJSON
+- **Default endpoint:** `https://llm.leoguard.ir/v1` (public, shared), model `freeauto`
+- **Defaults module:** `src/main/hl/engines/browser-use-agent/defaults.ts`
+
+Removed engines (deleted): `claude-code/`, `codex/`, `browsercode/` — and their
+adapters, login helpers, stdin variants, and model pickers.
+
+### Credential store
+- `src/main/identity/authStore.ts` — OpenAI-compatible key only (save/load/delete/status)
+- `src/main/identity/onboardingHandlers.ts` — probes the same endpoint the agent uses
 
 ### Backend (separate repo)
 - **BFF:** FastAPI — auth/OTP, rate limiting, quota, plan management
@@ -58,48 +59,37 @@ than locally.
 
 ---
 
-## Recent Changes (2026-09-30)
+## Changes in this branch
+
+### Single-engine BYOK migration (2026-12-08)
+- Registry exposes only `browser-use-agent`; `DEFAULT_ENGINE_ID` updated.
+- Removed `providerId` and `routerUrl` from `SpawnContext` (were undefined free vars — compile error).
+- `runEngine.ts` spawn log now reports `BU_LLM_API_KEY` / `BU_LLM_BASE_URL` instead of Anthropic flags.
+- `AuthProbe` gained optional `via` field (`userKey` | `defaultKey`).
+- Adapter falls back to the shared public endpoint/key when no user key is saved.
+- Sidecar `build_llm()` defaults to `https://llm.leoguard.ir/v1` / `freeauto`.
+- Removed WhatsApp/channel subsystem (`src/main/channels/`).
+- Removed `setClaudeSessionId`/`getClaudeSessionId` aliases from SessionManager.
+- Stale test references (`codex`, `browsercode`, `whatsapp`, `claude-code`) updated or deleted.
+- READMEs updated for the single engine and the shared endpoint.
+
+### UI sync for shared-endpoint defaults (2026-12-08)
+- Non-secret LLM defaults extracted to `src/shared/llmDefaults.ts` so main + renderer stay in sync.
+- Onboarding step renamed "OpenAI API key" → "Connect your AI"; shows shared endpoint prominently; API key is now optional (Skip / Continue without key).
+- Settings → Connections renamed "OpenAI API key" → "AI connection"; shared endpoint shown as active default card, user key optional.
+- Onboarding + ConnectionsPane tests updated to assert shared-endpoint default and optional BYOK.
+- CSP allowlist covers `llm.leoguard.ir`.
 
 ### Inherited branding sweep (2026-11-30)
 - Replaced remaining first-party `The Browser` / `agentic-browser` strings and the upstream social link with MyPilot branding.
 - Removed the embedded upstream PostHog key; remote telemetry now requires a MyPilot-owned `POSTHOG_API_KEY`.
 - Added CI-enforced branding guards and a no-key telemetry regression test.
 
-### Bug Fixes
-- Fixed 6 critical bugs (session drop, token double-count, wrong binary, no timeout, SystemExit kill)
-- Fixed 8 high-severity issues (resource leaks, lifecycle, blocking I/O, Windows support)
-- Fixed 16 medium issues (security hardening, path traversal, XSS, ANSI injection)
-- Fixed 15 low issues (dead code, duplicate tests, stale refs)
-
-### CI: workflows had never run
-
-Both workflows were committed under `app/.github/workflows/`. GitHub only
-reads `<repo-root>/.github/workflows/`, so it registered zero workflows and
-the repository had no CI, no release pipeline, no dependabot and no
-CODEOWNERS enforcement. Moving them to the root exposed a second layer of
-bugs: every path assumed the Electron app lived at `app/`, but it lives at
-`app/app/`, and `app/package.json` / `app/yarn.lock` do not exist. Both the
-workflows and `app/docker/linux.Dockerfile` assumed the flatter layout and
-were repaired. See [CI.md](CI.md) for the corrected paths.
-
-### CI Improvements
-- Added Python sidecar pytest job
-- Added e2e Playwright job
-- Removed stale nested CI workflow
-- Removed duplicate lockfile (package-lock.json)
-
-### Security
-- Fixed path traversal in sessions:download-output
-- Fixed ANSI injection in streamToTerm
-- Fixed XSS in HtmlBlock and Markdown
-- Tightened IPC validation
-- Guarded env var fallback to non-production
-
 ---
 
 ## Known Gaps
 
-- `src/main/index.ts` is 2266 lines — needs splitting
+- `src/main/index.ts` is large — needs splitting
 - No i18n infrastructure
 - Live view only for BYOK engines, not MyPilot Agent
 - macOS builds are unsigned

@@ -100,8 +100,7 @@ const POSIX_EXTRA_DIRS_FNS: Array<(home: string, platform: Platform, env: NodeJS
   () => '/usr/local/bin',
   () => '/usr/local/sbin',
   (_home, _platform, _env, pathMod) => platformDir(pathMod, '/snap/bin'),
-  (_home, platform) => platform === 'darwin' ? '/Applications/Codex.app/Contents/Resources' : null,
-  (home, platform, _env, pathMod) => platform === 'darwin' ? pathMod.join(home, 'Applications', 'Codex.app', 'Contents', 'Resources') : null,
+
   (home, _platform, _env, pathMod) => pathMod.join(home, '.npm-global', 'bin'),
   (home, _platform, _env, pathMod) => pathMod.join(home, '.npm-packages', 'bin'),
   (home, _platform, _env, pathMod) => pathMod.join(home, '.volta', 'bin'),
@@ -116,7 +115,6 @@ const POSIX_EXTRA_DIRS_FNS: Array<(home: string, platform: Platform, env: NodeJS
   (home, platform, _env, pathMod) => platform === 'darwin' ? pathMod.join(home, 'Library', 'pnpm') : null,
   (home, _platform, _env, pathMod) => pathMod.join(home, '.local', 'share', 'pnpm'),
   (home, _platform, _env, pathMod) => pathMod.join(home, '.bun', 'bin'),
-  (home, _platform, _env, pathMod) => pathMod.join(home, '.bcode', 'bin'),
   (home, _platform, _env, pathMod) => pathMod.join(home, '.deno', 'bin'),
   (home, _platform, _env, pathMod) => pathMod.join(home, '.cargo', 'bin'),
   (home, _platform, _env, pathMod) => pathMod.join(home, '.local', 'bin'),
@@ -148,7 +146,6 @@ const WINDOWS_EXTRA_DIRS_FNS: Array<(home: string, env: NodeJS.ProcessEnv, pathM
   (home, _env, pathMod) => pathMod.join(home, '.volta', 'bin'),
   (home, _env, pathMod) => existingChildBins(pathMod.join(home, '.fnm', 'node-versions'), pathMod, (child) => pathMod.join(child, 'installation')),
   (home, _env, pathMod) => pathMod.join(home, '.bun', 'bin'),
-  (home, _env, pathMod) => pathMod.join(home, '.bcode', 'bin'),
   (home, _env, pathMod) => pathMod.join(home, '.deno', 'bin'),
   (home, _env, pathMod) => pathMod.join(home, '.cargo', 'bin'),
   (home, _env, pathMod) => pathMod.join(home, 'scoop', 'shims'),
@@ -225,9 +222,9 @@ export function enrichedEnv(baseEnv: NodeJS.ProcessEnv = process.env, opts: Omit
 
 /**
  * Windows CreateProcess can't execute `.cmd` / `.bat` shims directly — it only
- * runs true `.exe` files. npm-installed CLIs (like `codex`) ship as `.cmd`
- * shims with no `.exe`, so a plain `spawn('codex', …)` returns ENOENT (-4058)
- * even though the command works fine in any shell.
+ * runs true `.exe` files. npm-installed CLIs ship as `.cmd` shims with no
+ * `.exe`, so a plain `spawn('name', …)` returns ENOENT (-4058) even though the
+ * command works fine in any shell.
  *
  * `resolveCliSpawn` finds the actual file the OS would run (PATHEXT order),
  * and if it's a `.cmd`/`.bat`, rewrites the call to go through `cmd.exe` with
@@ -247,7 +244,7 @@ function findOnWindowsPath(name: string, env: NodeJS.ProcessEnv): string | null 
   // a native binary wins over an npm shim with the same stem.
   const pathExt = (env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD').split(';').map((e) => e.toLowerCase()).filter(Boolean);
   // npm-installed global CLIs typically ship .cmd, .ps1, AND a sh wrapper
-  // (e.g. claude.cmd + claude.ps1). When both .cmd and .ps1 are present we
+  // (e.g. bu-sidecar.cmd + bu-sidecar.ps1). When both .cmd and .ps1 are present we
   // route through cmd.exe — it's already on COMSPEC, doesn't depend on
   // env.Path-based powershell.exe lookup (which has been observed to fail
   // with ENOENT inside Electron's main process), and avoids PowerShell's
@@ -313,7 +310,7 @@ export function resolveCliSpawn(
 
   if (ext === '.ps1') {
     // PowerShell scripts: route through powershell.exe so execution policy
-    // and profile loading don't block npm-installed CLIs like claude.ps1.
+    // and profile loading don't block npm-installed CLIs like npm shims.
     // Use the absolute path under %SystemRoot% rather than relying on
     // env.Path / Path: Electron's main process has been observed to spawn
     // with `spawn powershell.exe ENOENT` even when the WindowsPowerShell
@@ -343,7 +340,7 @@ export function resolveCliSpawn(
   // of escaped quotes — cmd.exe then sees `"\"path args\""`, the backslashes
   // are literal (cmd doesn't recognize `\"` as an escape), and the whole
   // mess is treated as a single program name. Verified against Win11 +
-  // GitHub Actions windows-latest in tests/unit/hl/codexStdinWindows.test.ts.
+  // GitHub Actions windows-latest.
   const cmdline = [resolved, ...args].map(quoteForCmdExe).join(' ');
   return {
     command: env.ComSpec || 'cmd.exe',
@@ -365,8 +362,8 @@ export interface CliLaunchSpec extends ResolvedCli {
  * mise, etc. become visible even when the app was opened outside a shell.
  *
  * Windows gets the same PATH enrichment, then adds shim resolution for npm's
- * `.cmd`/`.ps1` launchers so callers can keep passing plain names like
- * `codex` or `claude` without knowing how the package manager installed them.
+ * `.cmd`/`.ps1` launchers so callers can keep passing plain command names
+ * without knowing how the package manager installed them.
  */
 export function resolveCliLaunch(
   name: string,

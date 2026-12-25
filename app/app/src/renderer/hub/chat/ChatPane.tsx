@@ -10,9 +10,6 @@ import { useTextSelection } from './useTextSelection';
 import { QuoteSelectionButton } from './QuoteSelectionButton';
 import { formatUserMessageWithQuote } from './parseUserMessage';
 import { useToast } from '@/renderer/components/base/Toast';
-import claudeCodeLogo from '../claude-code-logo.svg';
-import openaiLogo from '../openai-logo.svg';
-import opencodeLogo from '../opencode-logo-light.svg';
 import './chat.css';
 
 interface ChatPaneProps {
@@ -303,16 +300,7 @@ export function ChatPane({ sessionId, onSwitchToBrowser, onExit }: ChatPaneProps
       <div className="chat-pane__header">
         <div className="chat-pane__title" aria-hidden="true" />
         <div className="chat-pane__meta">
-          {header.engine === 'codex' && (
-            <img className="pane__engine-icon" src={openaiLogo} alt="Codex" title="Codex" />
-          )}
-          {header.engine === 'browsercode' && (
-            <img className="pane__engine-icon" src={opencodeLogo} alt="BrowserCode" title="BrowserCode" />
-          )}
-          {header.engine === 'claude-code' && (
-            <img className="pane__engine-icon" src={claudeCodeLogo} alt="Claude Code" title="Claude Code" />
-          )}
-          {header.model && header.engine === 'browsercode' && (
+          {header.model && header.engine === 'browser-use-agent' && (
             <span className="pane__model-badge" title={`Model: ${header.model}`}>
               {header.model.includes('/') ? header.model.split('/').pop() : header.model}
             </span>

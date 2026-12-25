@@ -47,10 +47,6 @@ export interface AppPopupEnginePickerRequest extends AppPopupOpenBase {
   value: string;
 }
 
-export interface AppPopupBrowserCodeModelPickerRequest extends AppPopupOpenBase {
-  kind: 'browsercode-model-picker';
-}
-
 export interface AppPopupMemoryIndicatorRequest extends AppPopupOpenBase {
   kind: 'memory-indicator';
 }
@@ -58,7 +54,6 @@ export interface AppPopupMemoryIndicatorRequest extends AppPopupOpenBase {
 export type AppPopupOpenRequest =
   | AppPopupMenuRequest
   | AppPopupEnginePickerRequest
-  | AppPopupBrowserCodeModelPickerRequest
   | AppPopupMemoryIndicatorRequest;
 
 export interface AppPopupOpenResult {
@@ -76,11 +71,6 @@ export type AppPopupAction =
       popupId: string;
       kind: 'engine-select';
       engineId: string;
-      close?: boolean;
-    }
-  | {
-      popupId: string;
-      kind: 'browsercode-model-changed';
       close?: boolean;
     };
 

@@ -9,7 +9,7 @@ function nodeCommand(script: string): string {
 
 describe('engine installer background runner', () => {
   it('routes Windows installs through hidden cmd.exe without opening a terminal', () => {
-    const command = 'npm install -g @openai/codex';
+    const command = 'npm install -g @example/cli';
 
     const spec = installerSpawnSpec(command, {
       platform: 'win32',
@@ -27,7 +27,7 @@ describe('engine installer background runner', () => {
   });
 
   it('routes POSIX installs through a background shell command runner', () => {
-    const command = 'curl -fsSL https://claude.ai/install.sh | bash';
+    const command = 'curl -fsSL https://example.com/install.sh | bash';
 
     const spec = installerSpawnSpec(command, {
       platform: 'linux',

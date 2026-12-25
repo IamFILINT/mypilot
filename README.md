@@ -19,9 +19,7 @@ is routed through us.
 
 | Engine | Auth |
 | --- | --- |
-| **Claude Code** | Anthropic API key, or your Claude subscription |
-| **Codex** | OpenAI API key, or your ChatGPT subscription |
-| **BrowserCode** | Provider keys (Kimi, Qwen, MiniMax) |
+| **MyPilot Agent** | OpenAI-compatible API key (or use the built-in shared endpoint) |
 
 **Pooled credits (optional).** The MyPilot Agent engine can also route every
 model call through a managed gateway that pools providers and fails over between
@@ -42,8 +40,6 @@ someone else is paying for the tokens.
 - **Privacy defaults.** Telemetry is opt-in and off by default, favicons are
   fetched from each site's own origin rather than a third party, and logs are
   redacted so credentials, one-time codes, and task text never reach disk.
-- **Bring up the phone.** WhatsApp can trigger a session by messaging
-  `@MyPilot`.
 
 ## Status and contributing
 

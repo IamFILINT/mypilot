@@ -4,7 +4,7 @@
 
 ## MyPilot Pattern
 
-This app uses `agent-skill` as a provider-neutral CLI because Codex, Claude Code, and BrowserCode all already run in the same harness working directory and PATH. That avoids duplicating a tool schema per provider.
+This app uses `agent-skill` as a provider-neutral CLI that runs in the same harness working directory and PATH as the agent. That avoids duplicating a tool schema per provider.
 
 The harness contains:
 
@@ -64,10 +64,10 @@ AGB_USER_DATA_DIR=/tmp/mypilot-skills-eval npm start
 AGB_USER_DATA_DIR=/tmp/mypilot-skills-eval npm run skills:eval
 ```
 
-By default the live tasks run on `codex`. To test multiple providers:
+By default the live tasks run on the single `browser-use-agent` engine. To test a specific model:
 
 ```bash
-SKILLS_EVAL_ENGINES=codex,claude-code,browsercode npm run skills:eval
+BU_MODEL=gpt-4o-mini npm run skills:eval
 ```
 
 The evaluator fails rather than silently passing if the local app is not running or if any live no-write session emits `skill_written`.

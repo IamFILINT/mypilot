@@ -183,7 +183,7 @@ const config: ForgeConfig = {
       const { rebuild } = await import('@electron/rebuild');
       await rebuild({ buildPath, electronVersion, arch: process.arch });
       // npm (like yarn) drops the executable bit off node-pty's spawn-helper.
-      // Restore it on the packaged tree so `codex login` doesn't crash with
+      // Restore it on the packaged tree so agent spawning doesn't crash with
       // `posix_spawnp failed` the first time a user opens onboarding.
       execFileSync(process.execPath, [path.resolve(__dirname, 'scripts/chmod-node-pty-helpers.mjs'), buildPath], {
         stdio: 'inherit',

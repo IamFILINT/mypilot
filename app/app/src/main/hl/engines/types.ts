@@ -1,7 +1,8 @@
 /**
- * EngineAdapter — pluggable interface for CLI-agent backends (Claude Code,
- * Codex, etc.). Each adapter knows how to detect install/auth, build spawn
- * args, and translate its NDJSON event stream into universal HlEvent shapes.
+ * EngineAdapter — pluggable interface for CLI-agent backends
+ * (browser-use-agent, etc.). Each adapter knows how to detect install/auth,
+ * build spawn args, and translate its NDJSON event stream into universal
+ * HlEvent shapes.
  */
 
 import type { WebContents } from 'electron';
@@ -24,12 +25,6 @@ export interface SpawnContext {
   resumeSessionId?: string;
   /** Optional user-supplied API key; adapter decides how to inject. */
   savedApiKey?: string;
-  /** Operator one-api router base URL for router-billed engines (browser-use-agent).
-   *  The token travels in savedApiKey; the URL in this slot so adapters never
-   *  fall back to a hint-level placeholder. */
-  routerUrl?: string;
-  /** Optional provider id for engines that route through provider/model registries. */
-  providerId?: string;
   /** Optional model id selected for this run. */
   model?: string;
   /** List of attachment paths (relative to harnessDir) the adapter may mention in wrappedPrompt. */
@@ -45,11 +40,11 @@ export interface ParseContext {
   harnessHelpersPath: string;
   harnessToolsPath: string;
   harnessSkillPath: string;
-  /** Last agent-facing narrative text seen this turn; adapters that don't
-   *  emit a proper summary (codex) use this as the `done.summary` so users
-   *  see a meaningful sentence instead of token telemetry. */
+/** Last agent-facing narrative text seen this turn; adapters that don't
+    *  emit a proper summary use this as the `done.summary` so users
+    *  see a meaningful sentence instead of token telemetry. */
   lastNarrative?: string;
-  /** Model id reported by the engine (e.g. 'gpt-5-codex', 'claude-sonnet-4-5').
+  /** Model id reported by the engine (e.g. 'gpt-4o', 'gpt-4o-mini').
    *  Adapters capture this from their init/thread-started event so cost
    *  estimation and future per-turn UI can cite the model that ran. */
   currentModel?: string;
@@ -83,6 +78,8 @@ export interface InstallProbe {
 export interface AuthProbe {
   authed: boolean;
   error?: string;
+  /** Optional label describing how auth was satisfied (e.g. 'userKey' | 'defaultKey'). */
+  via?: string;
 }
 
 // ── adapter ─────────────────────────────────────────────────────────────────
@@ -105,11 +102,9 @@ export interface EngineAdapter {
   probeInstalled(): Promise<InstallProbe>;
   probeAuthed(): Promise<AuthProbe>;
   /** Kick off the engine's login flow. `opened` means "the flow is now
-   *  underway" — for Claude Code that's the OAuth browser handoff, for Codex
-   *  it's the URL (+ optional device code) returned in this result. Codex
-   *  supports a `deviceAuth` escape hatch for remote/headless machines that
-   *  can't use the default localhost-callback OAuth. Callers should poll
-   *  `probeAuthed()` to detect when auth.json / OAuth creds appear. */
+   *  underway" — a browser handoff or an OAuth URL (+ optional device code)
+   *  returned in this result. Callers should poll `probeAuthed()` to detect
+   *  when credentials appear. */
   openLoginInTerminal(opts?: { deviceAuth?: boolean }): Promise<{ opened: boolean; error?: string; verificationUrl?: string; deviceCode?: string }>;
 
   // Execution
@@ -126,7 +121,7 @@ export interface EngineAdapter {
    *  truncates the command and the prompt gets word-split. Returning a
    *  string here makes runEngine open stdin as a pipe, write the payload,
    *  and close it. Adapters that opt in must omit the prompt from
-   *  `buildSpawnArgs` and tell their CLI to read stdin (e.g. `codex exec -`). */
+   *  `buildSpawnArgs` and tell their CLI to read stdin (e.g. `-` flag). */
   getStdinPayload?(ctx: SpawnContext, wrappedPrompt: string): string | undefined;
   /** Translate one NDJSON line from stdout into HlEvents. */
   parseLine(line: string, ctx: ParseContext): ParseResult;
@@ -152,8 +147,7 @@ export interface RunEngineOptions {
   attachments?: Array<{ name: string; mime: string; bytes: Buffer | Uint8Array }>;
   resumeSessionId?: string;
   /** Model id to run with (session-sticky, stamped via onModelResolved on
-   *  prior runs). Adapters prefer this over env defaults; per-engine config
-   *  (e.g. BrowserCode settings) may override it in runEngine. */
+   *  prior runs). Adapters prefer this over env defaults. */
   model?: string;
   signal?: AbortSignal;
   onRunControl?: (control: EngineRunControl) => void;

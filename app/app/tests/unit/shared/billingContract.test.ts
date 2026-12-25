@@ -5,7 +5,6 @@ import {
   AuthStartRequestSchema,
   AuthStartResponseSchema,
   AuthVerifyRequestSchema,
-  ProvisionResponseSchema,
   QuotaVerdictSchema,
   UsageIngestEntrySchema,
   UsageIngestRequestSchema,
@@ -77,17 +76,7 @@ describe('billing contract shapes', () => {
     ).not.toThrow();
   });
 
-  it('validates provision and summary payloads', () => {
-    expect(() =>
-      ProvisionResponseSchema.parse({
-        routerUrl: 'https://router.example.com',
-        routerToken: 'sk-scoped-token',
-        label: 'desktop-app',
-        provisionedAt: '2026-09-15T12:00:00.000Z',
-      }),
-    ).not.toThrow();
-    expect(ProvisionResponseSchema.safeParse({ routerUrl: 'not-a-url' }).success).toBe(false);
-
+  it('validates summary payloads', () => {
     const verdict = {
       allowed: true,
       totals: { inputTokens: 10, outputTokens: 2, cachedInputTokens: 0, costUsd: 0.01, entries: 1 },

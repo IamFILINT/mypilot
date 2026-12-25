@@ -31,15 +31,11 @@ src/
       SessionManager.ts    # Session lifecycle, stuck detection, event relay
       SessionDb.ts         # SQLite persistence (sessions, events, conversation history)
       BrowserPool.ts       # Sandboxed WebContentsView pool
-    hl/                    # In-process agent engine
-      agent.ts             # Agent loop (prompt -> tools -> result)
-      context.ts           # CDP browser context creation
-      tools.ts             # Agent tool definitions
-      runtime.ts           # Tool execution runtime
-      cdp.ts               # Chrome DevTools Protocol helpers
-    channels/              # Inbound message channels
-      WhatsAppAdapter.ts   # WhatsApp Web bridge
-      ChannelRouter.ts     # Routes inbound messages to agent sessions
+    hl/engines/            # Pluggable agent engine adapters
+      browser-use-agent/   # BYOK Python sidecar via NDJSON
+        adapter.ts         # EngineAdapter impl
+        defaults.ts        # Shared public endpoint/model/key
+        runtime.ts         # Bundled Python runtime + venv provisioning
     identity/              # OAuth, account store, keychain, onboarding
     pill.ts                # Agent pill overlay window
     hotkeys.ts             # Cmd+K registration
@@ -97,7 +93,7 @@ details, see [`docs/AGENT_LOCAL_RUNBOOK.md`](docs/AGENT_LOCAL_RUNBOOK.md).
 | Command | What |
 |---|---|
 | `task up` | Install deps and start the app |
-| `task agent:run PROMPT="..." ENGINE=codex` | Submit a task to a running local app |
+| `task agent:run PROMPT="..."` | Submit a task to a running local app |
 | `task lint` | ESLint |
 | `task typecheck` | tsc --noEmit |
 | `task make` | Build platform installers |
@@ -109,6 +105,6 @@ details, see [`docs/AGENT_LOCAL_RUNBOOK.md`](docs/AGENT_LOCAL_RUNBOOK.md).
 - **TypeScript 5.4**
 - **SQLite** (better-sqlite3) — session and conversation persistence
 - **CDP** — Chrome DevTools Protocol for agent browser control
-- **Anthropic SDK** — AI agent integration
+- **OpenAI-compatible SDK** — BYOK LLM integration
 - **keytar** — OS keychain (API key storage)
 - **Electron Forge 7** — packaging (DMG, DEB, RPM, ZIP, Squirrel)

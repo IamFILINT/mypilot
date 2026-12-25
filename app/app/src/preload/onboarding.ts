@@ -54,61 +54,8 @@ const onboardingAPI = {
     updated_domain_count?: number;
   }>> => ipcRenderer.invoke('chrome-import:get-syncs'),
 
-  saveApiKey: (key: string): Promise<void> =>
-    ipcRenderer.invoke('onboarding:save-api-key', key),
-
-  detectClaudeCode: (): Promise<{
-    available: boolean;
-    installed: boolean;
-    authed: boolean;
-    version: string | null;
-    subscriptionType?: string | null;
-    hasInference?: boolean;
-    error?: string | null;
-  }> => ipcRenderer.invoke('onboarding:detect-claude-code'),
-
-  useClaudeCode: (): Promise<{ subscriptionType: string | null }> =>
-    ipcRenderer.invoke('onboarding:use-claude-code'),
-
-  runClaudeLogin: (): Promise<{ ok: boolean; error?: string; stdout?: string }> =>
-    ipcRenderer.invoke('onboarding:run-claude-login'),
-
-  openClaudeLoginTerminal: (): Promise<{ opened: boolean; error?: string }> =>
-    ipcRenderer.invoke('onboarding:open-claude-login-terminal'),
-
-  detectCodex: (): Promise<{
-    available: boolean;
-    installed: boolean;
-    authed: boolean;
-    version: string | null;
-    error?: string | null;
-  }> => ipcRenderer.invoke('onboarding:detect-codex'),
-
-  useCodex: (): Promise<{ ok: boolean }> =>
-    ipcRenderer.invoke('onboarding:use-codex'),
-
-  openCodexLoginTerminal: (opts?: { deviceAuth?: boolean }): Promise<{ opened: boolean; error?: string; verificationUrl?: string; deviceCode?: string }> =>
-    ipcRenderer.invoke('onboarding:open-codex-login-terminal', opts),
-
-  installEngine: (engineId: 'claude-code' | 'codex'): Promise<{
-    opened: boolean;
-    completed?: boolean;
-    exitCode?: number | null;
-    signal?: string | null;
-    error?: string;
-    command?: string;
-    displayName?: string;
-    stdout?: string;
-    stderr?: string;
-    installed?: { installed: boolean; version?: string; error?: string };
-  }> =>
-    ipcRenderer.invoke('sessions:engine-install', engineId),
-
   openExternal: (url: string): Promise<{ opened: boolean }> =>
     ipcRenderer.invoke('onboarding:open-external', url),
-
-  testApiKey: (key: string): Promise<{ success: boolean; error?: string }> =>
-    ipcRenderer.invoke('onboarding:test-api-key', key),
 
   saveOpenAIKey: (key: string): Promise<void> =>
     ipcRenderer.invoke('onboarding:save-openai-key', key),
@@ -178,27 +125,6 @@ const onboardingAPI = {
 
   setStep: (step: string): Promise<void> =>
     ipcRenderer.invoke('onboarding:set-step', step),
-
-  whatsapp: {
-    connect: (): Promise<{ status: string }> =>
-      ipcRenderer.invoke('channels:whatsapp:connect'),
-    disconnect: (): Promise<{ status: string }> =>
-      ipcRenderer.invoke('channels:whatsapp:disconnect'),
-    status: (): Promise<{ status: string; identity: string | null }> =>
-      ipcRenderer.invoke('channels:whatsapp:status'),
-  },
-
-  onWhatsappQr: (cb: (dataUrl: string) => void): (() => void) => {
-    const handler = (_event: unknown, dataUrl: string) => cb(dataUrl);
-    ipcRenderer.on('whatsapp-qr', handler);
-    return () => ipcRenderer.removeListener('whatsapp-qr', handler);
-  },
-
-  onChannelStatus: (cb: (channelId: string, status: string, detail?: string) => void): (() => void) => {
-    const handler = (_event: unknown, channelId: string, status: string, detail?: string) => cb(channelId, status, detail);
-    ipcRenderer.on('channel-status', handler);
-    return () => ipcRenderer.removeListener('channel-status', handler);
-  },
 };
 
 contextBridge.exposeInMainWorld('onboardingAPI', onboardingAPI);

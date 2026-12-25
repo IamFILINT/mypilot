@@ -9,17 +9,6 @@ import {
 import type { AgentSession, HlEvent, TabInfo, BrowserPoolStats } from '../shared/session-schemas';
 import { createPopupBridge } from './popupBridge';
 
-type SettingsOpenPayload = { focusBrowserCodeProvider?: string };
-
-function normalizeSettingsOpenPayload(raw: unknown): SettingsOpenPayload | undefined {
-  if (!raw || typeof raw !== 'object') return undefined;
-  const rawProvider = (raw as { focusBrowserCodeProvider?: unknown }).focusBrowserCodeProvider;
-  const providerId = typeof rawProvider === 'string' ? rawProvider.trim() : '';
-  return providerId.length > 0 && providerId.length <= 80
-    ? { focusBrowserCodeProvider: providerId }
-    : undefined;
-}
-
 contextBridge.exposeInMainWorld('electronAPI', {
   // Structured renderer log bridge — see renderer/shared/logger.ts and
   // main/rendererLogIpc.ts. Fire-and-forget; never blocks the caller.
@@ -78,28 +67,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     hide: (sessionId: string): Promise<void> => ipcRenderer.invoke('takeover:hide', sessionId),
   },
   settings: {
-    open: (payload?: { focusBrowserCodeProvider?: string }): Promise<void> => ipcRenderer.invoke('settings:open', payload),
-    apiKey: {
-      getMasked: (): Promise<{ present: boolean; masked: string | null }> =>
-        ipcRenderer.invoke('settings:api-key:get-masked'),
-      getStatus: (): Promise<{ type: 'oauth' | 'apiKey' | 'none'; masked?: string; subscriptionType?: string | null; expiresAt?: number }> =>
-        ipcRenderer.invoke('settings:api-key:get-status'),
-      save: (key: string): Promise<void> =>
-        ipcRenderer.invoke('settings:api-key:save', key),
-      test: (key: string): Promise<{ success: boolean; error?: string }> =>
-        ipcRenderer.invoke('settings:api-key:test', key),
-      delete: (): Promise<void> => ipcRenderer.invoke('settings:api-key:delete'),
-    },
-    claudeCode: {
-      available: (): Promise<{ available: boolean; subscriptionType?: string | null }> =>
-        ipcRenderer.invoke('settings:claude-code:available'),
-      use: (): Promise<{ subscriptionType: string | null }> =>
-        ipcRenderer.invoke('settings:claude-code:use'),
-      login: (): Promise<{ ok: boolean; error?: string }> =>
-        ipcRenderer.invoke('settings:claude-code:login'),
-      logout: (): Promise<{ opened: boolean; error?: string }> =>
-        ipcRenderer.invoke('settings:claude-code:logout'),
-    },
+    open: (): Promise<void> => ipcRenderer.invoke('settings:open'),
     openaiKey: {
       getStatus: (): Promise<{ present: boolean; masked?: string }> =>
         ipcRenderer.invoke('settings:openai-key:get-status'),
@@ -108,53 +76,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
       test: (key: string): Promise<{ success: boolean; error?: string }> =>
         ipcRenderer.invoke('settings:openai-key:test', key),
       delete: (): Promise<void> => ipcRenderer.invoke('settings:openai-key:delete'),
-    },
-    codex: {
-      status: (): Promise<{
-        id: string;
-        displayName: string;
-        installed: { installed: boolean; version?: string; error?: string };
-        authed: { authed: boolean; error?: string };
-      }> => ipcRenderer.invoke('sessions:engine-status', 'codex'),
-      login: (opts?: { deviceAuth?: boolean }): Promise<{ opened: boolean; error?: string; verificationUrl?: string; deviceCode?: string }> =>
-        ipcRenderer.invoke('sessions:engine-login', 'codex', opts),
-      logout: (): Promise<{ opened: boolean; error?: string }> =>
-        ipcRenderer.invoke('settings:codex:logout'),
-    },
-    browserCode: {
-      getStatus: (): Promise<{
-        keys: Record<string, { masked: string; lastModel?: string }>;
-        active: string | null;
-        installed?: { installed: boolean; version?: string; error?: string };
-        providers: Array<{
-          id: string;
-          name: string;
-          defaultModel: string;
-          models: Array<{ id: string; label: string }>;
-        }>;
-      }> => ipcRenderer.invoke('settings:browsercode:get-status'),
-      save: (payload: { providerId: string; apiKey: string; lastModel?: string }): Promise<void> =>
-        ipcRenderer.invoke('settings:browsercode:save', payload),
-      test: (payload: { providerId: string; apiKey: string; model?: string }): Promise<{ success: boolean; error?: string }> =>
-        ipcRenderer.invoke('settings:browsercode:test', payload),
-      delete: (payload?: { providerId?: string }): Promise<void> =>
-        ipcRenderer.invoke('settings:browsercode:delete', payload),
-      setActive: (payload: { providerId: string }): Promise<void> =>
-        ipcRenderer.invoke('settings:browsercode:set-active', payload),
-    },
-    router: {
-      getStatus: (): Promise<{
-        present: boolean;
-        url?: string;
-        masked?: string;
-        installed?: { installed: boolean; version?: string; error?: string };
-      }> => ipcRenderer.invoke('settings:router:get-status'),
-      save: (payload: { url: string; token: string }): Promise<void> =>
-        ipcRenderer.invoke('settings:router:save', payload),
-      test: (payload?: { url?: string; token?: string }): Promise<{ success: boolean; error?: string }> =>
-        ipcRenderer.invoke('settings:router:test', payload ?? {}),
-      delete: (): Promise<void> =>
-        ipcRenderer.invoke('settings:router:delete'),
     },
     privacy: {
       get: (): Promise<{ telemetry: boolean; telemetryUpdatedAt: string | null; version: number }> =>
@@ -370,14 +291,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     setGlobalCmdbar: (accel: string): Promise<{ ok: boolean; accelerator: string }> =>
       ipcRenderer.invoke('hotkeys:set-global', accel),
   },
-  channels: {
-    whatsapp: {
-      connect: (): Promise<{ status: string }> => ipcRenderer.invoke('channels:whatsapp:connect'),
-      disconnect: (): Promise<{ status: string }> => ipcRenderer.invoke('channels:whatsapp:disconnect'),
-      status: (): Promise<{ status: string; identity: string | null }> => ipcRenderer.invoke('channels:whatsapp:status'),
-      clearAuth: (): Promise<{ status: string }> => ipcRenderer.invoke('channels:whatsapp:clear-auth'),
-    },
-  },
   chromeImport: {
     detectProfiles: (): Promise<Array<{ id: string; directory: string; browserKey: string; browserName: string; name: string; email: string; avatarIcon: string }>> =>
       ipcRenderer.invoke('chrome-import:detect-profiles'),
@@ -470,8 +383,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.on('session-preview-frame', handler);
       return () => ipcRenderer.removeListener('session-preview-frame', handler);
     },
-    openSettings: (cb: (payload?: SettingsOpenPayload) => void): (() => void) => {
-      const handler = (_event: unknown, rawPayload?: unknown) => cb(normalizeSettingsOpenPayload(rawPayload));
+    openSettings: (cb: () => void): (() => void) => {
+      const handler = () => cb();
       ipcRenderer.on('open-settings', handler);
       return () => ipcRenderer.removeListener('open-settings', handler);
     },
@@ -480,17 +393,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.on('zoom-changed', handler);
       return () => ipcRenderer.removeListener('zoom-changed', handler);
     },
-    whatsappQr: (cb: (dataUrl: string) => void): (() => void) => {
-      const handler = (_event: unknown, dataUrl: string) => cb(dataUrl);
-      ipcRenderer.on('whatsapp-qr', handler);
-      return () => ipcRenderer.removeListener('whatsapp-qr', handler);
-    },
-    channelStatus: (cb: (channelId: string, status: string, detail?: string) => void): (() => void) => {
-      const handler = (_event: unknown, channelId: string, status: string, detail?: string) => cb(channelId, status, detail);
-      ipcRenderer.on('channel-status', handler);
-      return () => ipcRenderer.removeListener('channel-status', handler);
-    },
-    pillToggled: (cb: () => void): (() => void) => {
+pillToggled: (cb: () => void): (() => void) => {
       const handler = () => cb();
       ipcRenderer.on('pill-toggled', handler);
       return () => ipcRenderer.removeListener('pill-toggled', handler);

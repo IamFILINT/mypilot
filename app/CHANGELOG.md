@@ -58,6 +58,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Features
 - Session-sticky model wiring (`RunEngineOptions.model`)
-- BrowserCode adapter test coverage (parse errors, tool pairing)
-- Distilled skill privacy (no task/URL/final persisted)
+- Single-engine BYOK migration — only browser-use-agent remains
+- Default public endpoint (`https://llm.leoguard.ir/v1`, model `freeauto`)
+- BYOK key store, sidecar `build_llm()` defaults updated
 - Recovery cost accounting for failed attempts

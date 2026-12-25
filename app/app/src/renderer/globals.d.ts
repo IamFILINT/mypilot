@@ -116,15 +116,6 @@ interface ElectronSessionAPI {
   getTermReplay: (id: string) => Promise<string>;
 }
 
-interface ElectronChannelsAPI {
-  whatsapp: {
-    connect: () => Promise<{ status: string }>;
-    disconnect: () => Promise<{ status: string }>;
-    status: () => Promise<{ status: string; identity: string | null }>;
-    clearAuth: () => Promise<{ status: string }>;
-  };
-}
-
 interface ChromeProfileSummary {
   id: string;
   directory: string;
@@ -186,10 +177,8 @@ interface ElectronOnAPI {
   sessionOutput: (cb: (id: string, event: import('./hub/types').HlEvent) => void) => () => void;
   sessionOutputTerm: (cb: (id: string, bytes: string) => void) => () => void;
   sessionPreviewFrame: (cb: (id: string, dataB64: string) => void) => () => void;
-  openSettings?: (cb: (payload?: { focusBrowserCodeProvider?: string }) => void) => () => void;
+  openSettings?: (cb: () => void) => () => void;
   zoomChanged?: (cb: (factor: number) => void) => () => void;
-  whatsappQr?: (cb: (dataUrl: string) => void) => () => void;
-  channelStatus?: (cb: (channelId: string, status: string, detail?: string) => void) => () => void;
   pillToggled?: (cb: () => void) => () => void;
   globalCmdbarChanged?: (cb: (accelerator: string) => void) => () => void;
   forceViewMode?: (cb: (mode: 'dashboard' | 'grid' | 'list') => void) => () => void;
@@ -246,71 +235,10 @@ interface ElectronPopupAPI {
   onClosed: (cb: (event: import('../shared/app-popup').AppPopupClosed) => void) => () => void;
 }
 
-interface ElectronSettingsApiKeyAPI {
-  getMasked: () => Promise<{ present: boolean; masked: string | null }>;
-  getStatus: () => Promise<{
-    type: 'oauth' | 'apiKey' | 'none';
-    masked?: string;
-    subscriptionType?: string | null;
-    expiresAt?: number;
-  }>;
-  save: (key: string) => Promise<void>;
-  test: (key: string) => Promise<{ success: boolean; error?: string }>;
-  delete: () => Promise<void>;
-}
-
-interface ElectronSettingsClaudeCodeAPI {
-  available: () => Promise<{ available: boolean; subscriptionType?: string | null }>;
-  use: () => Promise<{ subscriptionType: string | null }>;
-  login: () => Promise<{ ok: boolean; error?: string }>;
-  logout: () => Promise<{ opened: boolean; error?: string }>;
-}
-
 interface ElectronSettingsOpenAiKeyAPI {
   getStatus: () => Promise<{ present: boolean; masked?: string }>;
   save: (key: string) => Promise<void>;
   test: (key: string) => Promise<{ success: boolean; error?: string }>;
-  delete: () => Promise<void>;
-}
-
-interface ElectronSettingsCodexAPI {
-  status: () => Promise<{
-    id: string;
-    displayName: string;
-    installed: { installed: boolean; version?: string; error?: string };
-    authed: { authed: boolean; error?: string };
-  }>;
-  login: (opts?: { deviceAuth?: boolean }) => Promise<{ opened: boolean; error?: string; verificationUrl?: string; deviceCode?: string }>;
-  logout: () => Promise<{ opened: boolean; error?: string }>;
-}
-
-interface ElectronSettingsBrowserCodeAPI {
-  getStatus: () => Promise<{
-    keys: Record<string, { masked: string; lastModel?: string }>;
-    active: string | null;
-    installed?: { installed: boolean; version?: string; error?: string };
-    providers: Array<{
-      id: string;
-      name: string;
-      defaultModel: string;
-      models: Array<{ id: string; label: string }>;
-    }>;
-  }>;
-  save: (payload: { providerId: string; apiKey: string; lastModel?: string }) => Promise<void>;
-  test: (payload: { providerId: string; apiKey: string; model?: string }) => Promise<{ success: boolean; error?: string }>;
-  delete: (payload?: { providerId?: string }) => Promise<void>;
-  setActive: (payload: { providerId: string }) => Promise<void>;
-}
-
-interface ElectronSettingsRouterAPI {
-  getStatus: () => Promise<{
-    present: boolean;
-    url?: string;
-    masked?: string;
-    installed?: { installed: boolean; version?: string; error?: string };
-  }>;
-  save: (payload: { url: string; token: string }) => Promise<void>;
-  test: (payload?: { url?: string; token?: string }) => Promise<{ success: boolean; error?: string }>;
   delete: () => Promise<void>;
 }
 
@@ -362,13 +290,8 @@ interface ElectronSettingsAppAPI {
 }
 
 interface ElectronSettingsAPI {
-  open?: (payload?: { focusBrowserCodeProvider?: string }) => Promise<void>;
-  apiKey: ElectronSettingsApiKeyAPI;
-  claudeCode?: ElectronSettingsClaudeCodeAPI;
-  openaiKey?: ElectronSettingsOpenAiKeyAPI;
-  codex?: ElectronSettingsCodexAPI;
-  browserCode?: ElectronSettingsBrowserCodeAPI;
-  router?: ElectronSettingsRouterAPI;
+  open?: () => Promise<void>;
+  openaiKey: ElectronSettingsOpenAiKeyAPI;
   app?: ElectronSettingsAppAPI;
 }
 
@@ -378,7 +301,6 @@ interface ElectronAPI {
   popup?: ElectronPopupAPI;
   takeover?: ElectronTakeoverAPI;
   sessions: ElectronSessionAPI;
-  channels: ElectronChannelsAPI;
   chromeImport?: ElectronChromeImportAPI;
   hotkeys?: ElectronHotkeysAPI;
   shell?: ElectronShellAPI;
