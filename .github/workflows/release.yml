@@ -213,13 +213,16 @@ jobs:
       - name: Check out the browser-use fork
         env:
           BROWSER_USE_URL: ${{ vars.BROWSER_USE_URL }}
+          # Keep the fork on the browser-use 0.13 API the sidecar is written
+          # against; cloning HEAD pulls 1.0.x and the sidecar crashes at boot.
+          BROWSER_USE_REF: ${{ vars.BROWSER_USE_REF || '0.13.10' }}
         run: |
           set -euo pipefail
           if [ -z "${BROWSER_USE_URL}" ]; then
             echo "::error::Repository variable BROWSER_USE_URL is not set. It must point at the browser-use fork used to build the MyPilot Agent runtime."
             exit 1
           fi
-          git clone --depth 1 "${BROWSER_USE_URL}" "$(dirname "$GITHUB_WORKSPACE")/browser-use"
+          git clone --depth 1 --branch "${BROWSER_USE_REF}" "${BROWSER_USE_URL}" "$(dirname "$GITHUB_WORKSPACE")/browser-use"
           test -f "$(dirname "$GITHUB_WORKSPACE")/browser-use/pyproject.toml"
 
       - name: electron-forge make (unsigned)
@@ -507,13 +510,16 @@ jobs:
         shell: bash
         env:
           BROWSER_USE_URL: ${{ vars.BROWSER_USE_URL }}
+          # Keep the fork on the browser-use 0.13 API the sidecar is written
+          # against; cloning HEAD pulls 1.0.x and the sidecar crashes at boot.
+          BROWSER_USE_REF: ${{ vars.BROWSER_USE_REF || '0.13.10' }}
         run: |
           set -euo pipefail
           if [ -z "${BROWSER_USE_URL}" ]; then
             echo "::error::Repository variable BROWSER_USE_URL is not set. It must point at the browser-use fork used to build the MyPilot Agent runtime."
             exit 1
           fi
-          git clone --depth 1 "${BROWSER_USE_URL}" "$(dirname "$GITHUB_WORKSPACE")/browser-use"
+          git clone --depth 1 --branch "${BROWSER_USE_REF}" "${BROWSER_USE_URL}" "$(dirname "$GITHUB_WORKSPACE")/browser-use"
           test -f "$(dirname "$GITHUB_WORKSPACE")/browser-use/pyproject.toml"
 
       - name: electron-forge make (Windows Squirrel)
@@ -646,13 +652,16 @@ jobs:
       - name: Check out the browser-use fork
         env:
           BROWSER_USE_URL: ${{ vars.BROWSER_USE_URL }}
+          # Keep the fork on the browser-use 0.13 API the sidecar is written
+          # against; cloning HEAD pulls 1.0.x and the sidecar crashes at boot.
+          BROWSER_USE_REF: ${{ vars.BROWSER_USE_REF || '0.13.10' }}
         run: |
           set -euo pipefail
           if [ -z "${BROWSER_USE_URL}" ]; then
             echo "::error::Repository variable BROWSER_USE_URL is not set. It must point at the browser-use fork checkout used to build the MyPilot Agent runtime."
             exit 1
           fi
-          git clone --depth 1 "${BROWSER_USE_URL}" "$GITHUB_WORKSPACE/browser-use"
+          git clone --depth 1 --branch "${BROWSER_USE_REF}" "${BROWSER_USE_URL}" "$GITHUB_WORKSPACE/browser-use"
           test -f "$GITHUB_WORKSPACE/browser-use/pyproject.toml"
 
       - name: Validate package version for tag releases

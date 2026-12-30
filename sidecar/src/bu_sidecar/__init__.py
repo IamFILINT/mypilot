@@ -189,7 +189,142 @@ async def run() -> None:
 # subscription. All three values are overridable via env vars, and a
 # user-supplied key saved in the app always takes precedence.
 DEFAULT_BASE_URL = "https://llm.leoguard.ir/v1"
-DEFAULT_MODEL = "freeauto"
+DEFAULT_MODEL = "mypilot/auto"
+
+# Client-side fallback combo exposed as "mypilot/auto". The gateway's own
+# combo/* aliases can take minutes (or hang) before answering, so MyPilot
+# ships its own ordered chain of tested direct models: every LLM call tries
+# these in order and uses the first one that returns a completion.
+# Override with BU_MODEL_FALLBACKS (comma-separated) when BU_MODEL names a
+# concrete model, or by changing this constant for a new default combo.
+DEFAULT_MODEL_CHAIN: tuple[str, ...] = (
+    "llm7/gpt-oss:20b",
+    "llm7/minimax-m2.7",
+    "llm7/gemma4:31b",
+    "llm7/mistral-Nemo-Instruct-2407",
+    "nr/glm-5.3-flash-free",
+    "nr/mistral-medium-free",
+    "nr/nemotron-3-ultra-free",
+    "nr/mimo-v2.6-flash-free",
+    "nr/muse-spark-1.3-contributor-free",
+    "apisfreellm/free-ai",
+    "ovh/gpt-oss-120b",
+    "ovh/Qwen3.5-397B-A17B",
+    "ovh/DeepSeek-V4.1-Flash-1017",
+    "ovh/Qwen3.6-27B",
+    "ovh/Meta-Llama-3_3-70B-Instruct",
+)
+
+
+class FallbackChatModel:
+    """browser-use BaseChatModel-compatible wrapper for a model combo.
+
+    Tries each underlying ChatOpenAI client in order on any provider error
+    (HTTP 4xx/5xx, rate limit, timeout, connection reset, malformed response)
+    or empty completion. The model that answered last is tried first on the
+    next call, so a slightly flaky first choice does not add latency to every
+    step. browser-use registers this wrapper with its token cost service and
+    reads ``model`` / ``provider`` / ``name`` from it.
+    """
+
+    _verified_api_keys = False
+
+    def __init__(self, clients: list[Any], combo_name: str) -> None:
+        self._clients = clients
+        self._preferred = 0
+        self.model = combo_name
+        self.provider = "openai"
+        self.base_url = getattr(clients[0], "base_url", None)
+        self._logger = logging.getLogger("bu_sidecar")
+
+    @property
+    def name(self) -> str:
+        return self.model
+
+    @property
+    def model_name(self) -> str:
+        return self.model
+
+    def _notify_fallback(self, next_model: str | None, message: str) -> None:
+        if next_model:
+            emit(
+                {
+                    "type": "notify",
+                    "level": "info",
+                    "message": f"{message}; trying {next_model}.",
+                }
+            )
+
+    async def ainvoke(self, messages: Any, output_format: Any = None, **kwargs: Any) -> Any:
+        order = [self._preferred] + [
+            i for i in range(len(self._clients)) if i != self._preferred
+        ]
+        last_exc: Exception | None = None
+        for pos, idx in enumerate(order):
+            client = self._clients[idx]
+            next_model = self._clients[order[pos + 1]].model if pos + 1 < len(order) else None
+            try:
+                result = await client.ainvoke(messages, output_format, **kwargs)
+            except Exception as exc:
+                last_exc = exc
+                self._logger.warning(
+                    "llm.fallback model=%s failed=%s: %s",
+                    client.model,
+                    type(exc).__name__,
+                    exc,
+                )
+                self._notify_fallback(next_model, f"Model {client.model} failed")
+                continue
+            completion = str(getattr(result, "completion", "") or "")
+            if output_format is None and not completion.strip():
+                last_exc = SidecarError(f"empty_completion: {client.model}")
+                self._logger.warning(
+                    "llm.fallback model=%s returned empty completion", client.model
+                )
+                self._notify_fallback(next_model, f"Model {client.model} returned no text")
+                continue
+            self._preferred = idx
+            return result
+        if last_exc is not None:
+            raise last_exc
+        raise SidecarError("no_llm_models_configured")
+
+
+def _model_chain(requested: str) -> list[str]:
+    """Resolve the ordered list of concrete model ids for one agent run."""
+    # Legacy/default aliases all resolve to MyPilot's own client-side combo.
+    if requested in ("mypilot/auto", "combo/mypilot", "freeauto"):
+        chain = list(DEFAULT_MODEL_CHAIN)
+    else:
+        chain = [requested]
+        extra = env("BU_MODEL_FALLBACKS", default="") or ""
+        chain += [m.strip() for m in extra.split(",") if m.strip()]
+    # De-duplicate while preserving order.
+    seen: list[str] = []
+    for model in chain:
+        if model and model not in seen:
+            seen.append(model)
+    return seen
+
+
+def _build_model_client(model_name: str, token: str, base_url: str) -> Any:
+    from browser_use import ChatOpenAI
+
+    try:
+        timeout = float(env("BU_LLM_TIMEOUT", default="120") or "120")
+    except ValueError:
+        timeout = 120.0
+    try:
+        max_retries = max(0, int(env("BU_LLM_MAX_RETRIES", default="0") or "0"))
+    except ValueError:
+        max_retries = 0
+    return ChatOpenAI(
+        model=model_name,
+        api_key=token,
+        base_url=base_url,
+        timeout=timeout,
+        max_retries=max_retries,
+    )
 
 
 def build_llm():
@@ -200,19 +335,19 @@ def build_llm():
     supplied one). An OpenAI-compatible router URL may also be supplied for
     self-hosting, but it is never required for BYOK.
     """
-    from browser_use import ChatOpenAI
-
     token = env("BU_LLM_API_KEY") or env("BU_ROUTER_TOKEN")
     base_url = env("BU_LLM_BASE_URL") or env("BU_ROUTER_URL") or DEFAULT_BASE_URL
     if not token:
         raise SidecarError("missing_api_key")
     if not base_url:
         raise SidecarError("missing_api_base_url")
-    return ChatOpenAI(
-        model=env("BU_MODEL", default=DEFAULT_MODEL),
-        api_key=token,
-        base_url=base_url,
-    )
+
+    requested = env("BU_MODEL", default=DEFAULT_MODEL) or DEFAULT_MODEL
+    chain = _model_chain(requested)
+    clients = [_build_model_client(name, token, base_url) for name in chain]
+    if len(clients) == 1:
+        return clients[0]
+    return FallbackChatModel(clients, combo_name=requested)
 
 
 def build_browser() -> Any:
@@ -242,7 +377,15 @@ def build_browser() -> Any:
     if executable:
         kwargs["executable_path"] = executable
 
-    return Browser(**kwargs)
+    try:
+        return Browser(**kwargs)
+    except TypeError as exc:
+        # browser-use 1.0 removed record_video_dir; keep the sidecar bootable
+        # if a mismatched runtime is ever provisioned despite the pinned dep.
+        if "record_video_dir" in str(exc):
+            kwargs.pop("record_video_dir", None)
+            return Browser(**kwargs)
+        raise
 
 
 def _chrome_binary(root: Path) -> Path | None:

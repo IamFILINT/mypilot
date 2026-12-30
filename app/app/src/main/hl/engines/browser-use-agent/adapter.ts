@@ -13,7 +13,7 @@
 import { mainLogger } from '../../../logger';
 import { register } from '../registry';
 import { runCliCapture } from '../cliSpawn';
-import { ensureSidecarRuntime, findPython, pythonRuntimeDir, resolveSidecarLauncher, sidecarBinPath } from './runtime';
+import { ensureSidecarRuntime, findPython, pythonRuntimeDir, resolveSidecarLauncher, sidecarBinPath, sidecarRuntimeIsCurrent, sidecarVenvPath } from './runtime';
 import path from 'node:path';
 import { loadOpenAIKey } from '../../../identity/authStore';
 import {
@@ -67,9 +67,12 @@ const browserUseAgentAdapter: EngineAdapter = {
   },
 
   async probeInstalled(): Promise<InstallProbe> {
-    // Bundled runtime wins; then a provisioned venv; then bu-sidecar on PATH.
+    // Bundled runtime wins; then a current provisioned venv; then bu-sidecar
+    // on PATH. A stale venv (old sidecar / browser-use 1.0.x) is repaired.
     if (pythonRuntimeDir()) return { installed: true, version: 'bundled' };
-    if (sidecarBinPath()) return { installed: true, version: 'bundled' };
+    if (sidecarBinPath() && sidecarRuntimeIsCurrent(sidecarVenvPath())) {
+      return { installed: true, version: 'bundled' };
+    }
     if (findPython()) {
       const ok = await ensureSidecarRuntime();
       if (ok) return { installed: true, version: 'bundled' };

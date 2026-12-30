@@ -25,6 +25,22 @@ import { mainLogger } from '../../../logger';
 
 export const SIDECAR_VENV_DIR = 'sidecar-venv';
 
+// Bump when the sidecar source or its pinned browser-use dependency changes so
+// existing user venvs are repaired instead of silently keeping stale packages
+// (e.g. browser-use 1.0.x copied by a pre-pin build).
+export const SIDECAR_RUNTIME_REV = 2;
+const SIDECAR_RUNTIME_MARKER = 'sidecar-runtime.json';
+
+export function sidecarRuntimeIsCurrent(venvDir: string): boolean {
+  try {
+    const raw = fs.readFileSync(path.join(venvDir, SIDECAR_RUNTIME_MARKER), 'utf8');
+    const parsed = JSON.parse(raw) as { rev?: number };
+    return parsed.rev === SIDECAR_RUNTIME_REV;
+  } catch {
+    return false;
+  }
+}
+
 function hasPyproject(dir: string): boolean {
   try {
     return fs.statSync(path.join(dir, 'pyproject.toml')).isFile();
@@ -260,7 +276,8 @@ async function ensureStealthChromium(venvDir: string): Promise<boolean> {
 export function ensureSidecarRuntime(): Promise<boolean> {
   // Bundled runtime: nothing to provision — no system Python, no venv, no pip.
   if (pythonRuntimeDir()) return Promise.resolve(true);
-  if (sidecarBinPath()) return Promise.resolve(true);
+  const venv = sidecarVenvPath();
+  if (sidecarBinPath() && sidecarRuntimeIsCurrent(venv)) return Promise.resolve(true);
   if (provisioning) return provisioning;
 
   provisioning = (async (): Promise<boolean> => {
@@ -269,14 +286,18 @@ export function ensureSidecarRuntime(): Promise<boolean> {
       mainLogger.error('sidecar.provision.noPython');
       return false;
     }
-    const venv = sidecarVenvPath();
     mainLogger.info('sidecar.provision.start', { venv });
 
-    // 1. venv
-    const mk = await runCapture(py.bin, [...py.args, '-m', 'venv', venv]);
-    if (mk.code !== 0) {
-      mainLogger.error('sidecar.provision.venvFailed', { stderr: mk.stderr.slice(-500) });
-      return false;
+    // 1. venv (reuse an existing one when repairing a stale runtime)
+    const venvPython = path.join(venv, process.platform === 'win32' ? 'Scripts' : 'bin', process.platform === 'win32' ? 'python.exe' : 'python');
+    if (!fs.existsSync(venvPython)) {
+      const mk = await runCapture(py.bin, [...py.args, '-m', 'venv', venv]);
+      if (mk.code !== 0) {
+        mainLogger.error('sidecar.provision.venvFailed', { stderr: mk.stderr.slice(-500) });
+        return false;
+      }
+    } else {
+      mainLogger.info('sidecar.provision.repair', { venv, reason: 'stale runtime marker' });
     }
     const pip = path.join(venv, process.platform === 'win32' ? 'Scripts' : 'bin', process.platform === 'win32' ? 'pip.exe' : 'pip');
 
@@ -284,7 +305,16 @@ export function ensureSidecarRuntime(): Promise<boolean> {
     //    fork is installed in the SAME pip invocation so the sidecar's
     //    `browser-use` dependency resolves to the local tree — pip never
     //    pulls the PyPI copy. When no fork is bundled, the declared
-    //    dependency installs from PyPI as-is.
+    //    dependency installs from PyPI (pinned <0.14 by pyproject.toml).
+    //    On repair, remove the old packages first: pip skips a local source
+    //    with the same version (bu-sidecar 0.1.0), which would leave old code
+    //    and the broken browser-use 1.0.x behind.
+    if (fs.existsSync(venvPython)) {
+      const un = await runCapture(pip, ['uninstall', '-y', 'bu-sidecar', 'browser-use'], 120000);
+      if (un.code !== 0) {
+        mainLogger.warn('sidecar.provision.uninstallFailed', { stderr: un.stderr.slice(-400) });
+      }
+    }
     const src = sidecarPackageSource();
     const forkSrc = browserUseSource();
     const targets = forkSrc ? [forkSrc, src] : [src];
@@ -299,6 +329,14 @@ export function ensureSidecarRuntime(): Promise<boolean> {
     const stealthOk = await ensureStealthChromium(venv);
     if (!stealthOk) mainLogger.warn('sidecar.provision.stealthSkipped');
 
+    try {
+      fs.writeFileSync(
+        path.join(venv, SIDECAR_RUNTIME_MARKER),
+        JSON.stringify({ rev: SIDECAR_RUNTIME_REV, updatedAt: new Date().toISOString() }),
+      );
+    } catch (err) {
+      mainLogger.warn('sidecar.provision.markerWriteFailed', { error: (err as Error).message });
+    }
     mainLogger.info('sidecar.provision.done', { venv });
     return sidecarBinPath() != null;
   })();

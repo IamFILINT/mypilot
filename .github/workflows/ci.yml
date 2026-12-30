@@ -212,6 +212,10 @@ jobs:
     timeout-minutes: 20
     env:
       BROWSER_USE_URL: ${{ vars.BROWSER_USE_URL || 'https://github.com/browser-use/browser-use.git' }}
+      # The sidecar targets the browser-use 0.13 API; 1.0 removed APIs it uses
+      # (record_video_dir, cloud_events, injected_agent_state, ...). Pin the ref
+      # instead of cloning default-branch HEAD.
+      BROWSER_USE_REF: ${{ vars.BROWSER_USE_REF || '0.13.10' }}
     steps:
       - uses: actions/checkout@v6
 
@@ -234,7 +238,7 @@ jobs:
       - name: Check out browser-use source
         run: |
           set -euo pipefail
-          git clone --depth 1 "${BROWSER_USE_URL}" "$(dirname "$GITHUB_WORKSPACE")/browser-use"
+          git clone --depth 1 --branch "${BROWSER_USE_REF}" "${BROWSER_USE_URL}" "$(dirname "$GITHUB_WORKSPACE")/browser-use"
           test -f "$(dirname "$GITHUB_WORKSPACE")/browser-use/pyproject.toml"
 
       - name: Install dependencies

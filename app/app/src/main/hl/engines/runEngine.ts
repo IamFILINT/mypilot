@@ -636,9 +636,11 @@ export async function runEngine(opts: RunEngineOptions): Promise<void> {
   // emitting a successful `done`. Track whether we already saw one so the
   // close handler doesn't overwrite the completed session with an error.
   let doneEmitted = false;
+  let errorEmitted = false;
   const emit = (ev: Parameters<typeof opts.onEvent>[0]): void => {
     if (ev.type === 'done' || ev.type === 'error') flushHarnessChanges();
     if (ev.type === 'done') doneEmitted = true;
+    if (ev.type === 'error') errorEmitted = true;
     opts.onEvent(ev);
   };
   child.stderr.setEncoding('utf-8');
@@ -705,13 +707,21 @@ export async function runEngine(opts: RunEngineOptions): Promise<void> {
       });
       if (opts.signal?.aborted) {
         opts.onEvent({ type: 'done', summary: 'Halted by user', iterations: 0 });
-      } else if (code !== 0 && !doneEmitted) {
+      } else if (doneEmitted) {
+        if (code !== 0) {
+          engineLogger.warn('engines.run.exit.postDoneNonZero', { engineId: adapter.id, code, stderrTail: stderrBuf.slice(-200) });
+        }
+      } else if (errorEmitted) {
+        // The adapter already reported the terminal error (e.g. sidecar_error).
+        // Never mask it with a synthetic done just because the sidecar exited 0.
+        if (code !== 0) {
+          engineLogger.warn('engines.run.exit.postErrorNonZero', { engineId: adapter.id, code, stderrTail: stderrBuf.slice(-200) });
+        }
+      } else if (code !== 0) {
         const stderrTrim = stderrBuf.trim();
         const stdoutTrim = stdoutBuf.trim();
         const detail = stderrTrim || stdoutTrim || `exit_code=${code} (no stderr/stdout — check app.log engines.run.spawn + engines.run.exit)`;
         opts.onEvent({ type: 'error', message: `${adapter.id}_exit: ${detail.slice(-800)}` });
-      } else if (code !== 0) {
-        engineLogger.warn('engines.run.exit.postDoneNonZero', { engineId: adapter.id, code, stderrTail: stderrBuf.slice(-200) });
       } else if (!doneEmitted) {
         // Clean exit (code 0) but the adapter never emitted `done`. Without
         // this fallback the session would hang in 'running' until the stuck

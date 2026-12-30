@@ -9,9 +9,14 @@ import { ipcMain } from 'electron';
 import { mainLogger } from '../logger';
 import { assertString } from '../ipc-validators';
 import { saveOpenAIKey, deleteOpenAIKey, getCredentialStatus } from '../identity/authStore';
+import { DEFAULT_LLM_BASE_URL } from '../../shared/llmDefaults';
 
-const OPENAI_MODELS_URL = 'https://api.openai.com/v1/models';
 const TEST_TIMEOUT_MS = 8000;
+
+function modelsUrl(): string {
+  const baseUrl = (process.env.BU_LLM_BASE_URL ?? DEFAULT_LLM_BASE_URL).replace(/\/+$/, '');
+  return `${baseUrl}/models`;
+}
 
 const CH_OAI_GET_STATUS = 'settings:openai-key:get-status';
 const CH_OAI_SAVE = 'settings:openai-key:save';
@@ -44,7 +49,7 @@ async function handleOpenAiTest(
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), TEST_TIMEOUT_MS);
   try {
-    const response = await fetch(OPENAI_MODELS_URL, {
+    const response = await fetch(modelsUrl(), {
       method: 'GET',
       signal: controller.signal,
       headers: { 'authorization': `Bearer ${validated}` },
