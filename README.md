@@ -1,5 +1,7 @@
 # MyPilot
 
+**Languages:** [English](README.md) · [Русский](README.ru.md) · [中文](README.zh.md) · [فارسی](README.fa.md) · [العربية](README.ar.md)
+
 An AI browser agent for your desktop. You describe a task, it drives a real
 Chromium, and you get the result back.
 
