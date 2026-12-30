@@ -189,18 +189,18 @@ async def run() -> None:
 # subscription. All three values are overridable via env vars, and a
 # user-supplied key saved in the app always takes precedence.
 DEFAULT_BASE_URL = "https://llm.leoguard.ir/v1"
-DEFAULT_MODEL = "mypilot/auto"
+DEFAULT_MODEL = "combo/auto-general"
 
-# Client-side fallback combo exposed as "mypilot/auto". The gateway's own
-# combo/* aliases can take minutes (or hang) before answering, so MyPilot
-# ships its own ordered chain of tested direct models: every LLM call tries
+# Ordered model chain used for the "mypilot/auto" alias and as an automatic
+# fallback behind the gateway's own auto-routing combo. Every LLM call tries
 # these in order and uses the first one that returns a completion.
 # Override with BU_MODEL_FALLBACKS (comma-separated) when BU_MODEL names a
 # concrete model, or by changing this constant for a new default combo.
 DEFAULT_MODEL_CHAIN: tuple[str, ...] = (
+    "combo/auto-general",
+    "llm7/gemma4:31b",
     "llm7/gpt-oss:20b",
     "llm7/minimax-m2.7",
-    "llm7/gemma4:31b",
     "llm7/mistral-Nemo-Instruct-2407",
     "nr/glm-5.3-flash-free",
     "nr/mistral-medium-free",
@@ -292,8 +292,9 @@ class FallbackChatModel:
 
 def _model_chain(requested: str) -> list[str]:
     """Resolve the ordered list of concrete model ids for one agent run."""
-    # Legacy/default aliases all resolve to MyPilot's own client-side combo.
-    if requested in ("mypilot/auto", "combo/mypilot", "freeauto"):
+    # Legacy/default aliases and the gateway auto-combo resolve to the
+    # ordered chain (auto-combo first, then direct fallbacks).
+    if requested in ("mypilot/auto", "combo/mypilot", "freeauto", "combo/auto-general"):
         chain = list(DEFAULT_MODEL_CHAIN)
     else:
         chain = [requested]

@@ -115,7 +115,7 @@ describe('ConnectionsPane (shared default + optional BYOK)', () => {
 
     expect(container.textContent).toContain('AI connection');
     expect(container.textContent).toContain('shared public endpoint');
-    expect(container.textContent).toContain('llm.leoguard.ir/v1 · mypilot/auto');
+    expect(container.textContent).toContain('llm.leoguard.ir/v1 · combo/auto-general');
     expect(container.textContent).toContain('Your API key (optional)');
     expect(buttonByText(container, 'Add API key')).toBeTruthy();
     expect(container.querySelector('.conn-card__dot--connected')).not.toBeNull();

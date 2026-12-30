@@ -36,6 +36,8 @@ class FakeClient:
 
 def test_default_combo_alias_expands_to_chain(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("BU_MODEL_FALLBACKS", raising=False)
+    assert DEFAULT_MODEL_CHAIN[0] == "combo/auto-general"
+    assert _model_chain("combo/auto-general") == list(DEFAULT_MODEL_CHAIN)
     assert _model_chain("mypilot/auto") == list(DEFAULT_MODEL_CHAIN)
     assert _model_chain("freeauto") == list(DEFAULT_MODEL_CHAIN)
 
