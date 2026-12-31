@@ -544,12 +544,135 @@ function PrivacySection(): React.ReactElement {
   );
 }
 
+interface ElectronDownloadsAPI {
+  get: () => Promise<{ directory: string; askWhereToSave: boolean; defaultDirectory: string }>;
+  set: (patch: { directory?: string; askWhereToSave?: boolean }) => Promise<{ directory: string; askWhereToSave: boolean }>;
+  chooseDirectory: () => Promise<{ directory?: string; canceled?: boolean }>;
+  openDirectory: () => Promise<{ ok: boolean; error?: string }>;
+}
+
+function DownloadsSection(): React.ReactElement {
+  const [settings, setSettings] = useState<{ directory: string; askWhereToSave: boolean; defaultDirectory: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const api = (window as unknown as { electronAPI: { settings: { downloads: ElectronDownloadsAPI } } }).electronAPI.settings.downloads;
+  const toast = useToast();
+
+  const refresh = useCallback(async () => {
+    const fresh = await api.get();
+    setSettings(fresh);
+  }, [api]);
+
+  useEffect(() => {
+    let cancelled = false;
+    api.get().then((next) => { if (!cancelled) setSettings(next); }).catch(() => { if (!cancelled) setSettings(null); });
+    return () => { cancelled = true; };
+  }, [api]);
+
+  const handleChoose = useCallback(async () => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      const res = await api.chooseDirectory();
+      if (res.directory) {
+        await api.set({ directory: res.directory });
+        await refresh();
+        toast.show({ variant: 'success', title: 'Download folder updated', message: res.directory });
+      }
+    } catch {
+      toast.show({ variant: 'error', title: 'Could not change download folder' });
+    } finally {
+      setSaving(false);
+    }
+  }, [api, refresh, saving, toast]);
+
+  const handleToggleAsk = useCallback(async () => {
+    if (!settings || saving) return;
+    const next = !settings.askWhereToSave;
+    setSaving(true);
+    setSettings({ ...settings, askWhereToSave: next });
+    try {
+      await api.set({ askWhereToSave: next });
+      await refresh();
+    } catch {
+      setSettings({ ...settings, askWhereToSave: !next });
+      toast.show({ variant: 'error', title: 'Could not save setting' });
+    } finally {
+      setSaving(false);
+    }
+  }, [api, refresh, saving, settings, toast]);
+
+  const handleOpen = useCallback(async () => {
+    try {
+      const res = await api.openDirectory();
+      if (!res.ok) {
+        toast.show({ variant: 'error', title: 'Could not open download folder', message: res.error ?? '' });
+      }
+    } catch {
+      toast.show({ variant: 'error', title: 'Could not open download folder' });
+    }
+  }, [api, toast]);
+
+  return (
+    <div className="settings-card">
+      <div className="settings-pane__row">
+        <div>
+          <div className="settings-pane__label">Download folder</div>
+          <div className="settings-pane__sublabel">
+            Downloaded files and agent files are saved here. Default: {settings?.defaultDirectory ?? '…'}
+          </div>
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 8, maxWidth: 340 }}>
+          <span className="settings-pane__value" style={{ wordBreak: 'break-all', textAlign: 'right' }}>
+            {settings?.directory ?? '…'}
+          </span>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button
+              className="conn-card__btn conn-card__btn--secondary"
+              onClick={() => { void handleChoose(); }}
+              disabled={saving || !settings}
+            >
+              Change…
+            </button>
+            <button
+              className="conn-card__btn conn-card__btn--secondary"
+              onClick={() => { void handleOpen(); }}
+              disabled={!settings}
+            >
+              Open folder
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div className="settings-pane__row">
+        <div>
+          <div className="settings-pane__label">Ask where to save each file before downloading</div>
+          <div className="settings-pane__sublabel">
+            Like Chromium: ask for a location for each browser download. Agent downloads always use the download folder above.
+          </div>
+        </div>
+        <button
+          className="settings-pane__toggle"
+          role="switch"
+          aria-checked={settings?.askWhereToSave === true}
+          data-on={settings?.askWhereToSave === true}
+          onClick={() => { void handleToggleAsk(); }}
+          disabled={!settings || saving}
+        >
+          <span className="settings-pane__toggle-thumb" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export type SettingsSectionId =
   | 'settings-connections'
   | 'settings-browser-sync'
   | 'settings-shortcuts'
   | 'settings-privacy'
   | 'settings-appearance'
+  | 'settings-downloads'
   | 'settings-application';
 
 export interface SettingsOpenIntent {
@@ -562,6 +685,7 @@ const SETTINGS_TABS: Array<{ id: SettingsSectionId; label: string }> = [
   { id: 'settings-appearance', label: 'Appearance' },
   { id: 'settings-connections', label: 'OpenAI' },
   { id: 'settings-browser-sync', label: 'Browser Sync' },
+  { id: 'settings-downloads', label: 'Downloads' },
   { id: 'settings-shortcuts', label: 'Shortcuts' },
   { id: 'settings-privacy', label: 'Privacy' },
 ];
@@ -784,6 +908,13 @@ export function SettingsPane({ intent, keybindings, overrides, onUpdateBinding, 
             connectionsSectionId="settings-connections"
             browserSyncSectionId="settings-browser-sync"
           />
+
+          <section id="settings-downloads" className="settings-page__section">
+            <div className="settings-section-header">
+              <h2 className="settings-section-header__title">Downloads</h2>
+            </div>
+            <DownloadsSection />
+          </section>
 
           <section id="settings-shortcuts" className="settings-page__section">
             <div className="settings-section-header">

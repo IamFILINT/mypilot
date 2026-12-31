@@ -141,6 +141,42 @@ def _output_snapshot(out_dir: Path) -> dict[str, tuple[int, int]]:
     return snap
 
 
+def _copy_to_downloads_dir(files: list[str], dest_dir: Path) -> list[Path]:
+    """Copy completed browser downloads into the user's download folder."""
+    copied: list[Path] = []
+    try:
+        dest_dir.mkdir(parents=True, exist_ok=True)
+    except Exception:
+        return copied
+    resolved_dest = dest_dir.resolve()
+    seen: set[Path] = set()
+    for raw in files:
+        try:
+            src = Path(raw)
+            if not src.is_file():
+                continue
+            resolved_src = src.resolve()
+            if resolved_src in seen:
+                continue
+            seen.add(resolved_src)
+            if resolved_src.parent == resolved_dest:
+                continue
+            dest = resolved_dest / src.name
+            if dest.exists():
+                if dest.resolve() == src.resolve():
+                    continue
+                stem, suffix = dest.stem, dest.suffix
+                n = 1
+                while dest.exists():
+                    dest = resolved_dest / f"{stem} ({n}){suffix}"
+                    n += 1
+            shutil.copy2(src, dest)
+            copied.append(dest)
+        except Exception:
+            continue
+    return copied
+
+
 def _deliver_files(history: Any, out_dir: Path) -> list[Path]:
     """Copy files referenced by the run into out_dir; return their paths."""
     candidates: list[str] = []
@@ -370,6 +406,16 @@ async def run() -> None:
         f"outputs/{session_id}/{path.name}" if session_id else f"outputs/{path.name}"
         for path in delivered
     ]
+    downloads_dir_raw = env("BU_DOWNLOADS_DIR")
+    if downloads_dir_raw and delivered:
+        saved_downloads = _copy_to_downloads_dir(
+            [str(p) for p in delivered], Path(downloads_dir_raw)
+        )
+        if saved_downloads:
+            logging.getLogger("bu_sidecar").info(
+                "downloads.saved %s",
+                ", ".join(str(p) for p in saved_downloads),
+            )
     final_text = (history.final_result() or "").strip()
     if rel_paths:
         if not final_text:

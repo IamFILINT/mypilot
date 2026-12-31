@@ -11,6 +11,7 @@
  */
 
 import { mainLogger } from '../../../logger';
+import { getDownloadsSettings } from '../../../downloads';
 import { register } from '../registry';
 import { runCliCapture } from '../cliSpawn';
 import { ensureSidecarRuntime, findPython, pythonRuntimeDir, resolveSidecarLauncher, sidecarBinPath, sidecarRuntimeIsCurrent, sidecarVenvPath } from './runtime';
@@ -140,6 +141,9 @@ const browserUseAgentAdapter: EngineAdapter = {
     // Where downloads and produced files are delivered; the app watches this
     // directory and shows its files to the user.
     env.BU_OUTPUT_DIR = path.join(ctx.harnessDir, 'outputs', ctx.sessionId);
+    // Chromium-style download folder from Settings → Downloads. The sidecar
+    // copies completed browser downloads here as well as to the session outputs.
+    env.BU_DOWNLOADS_DIR = getDownloadsSettings().directory;
     env.BU_SEED_SKILLS_DIR = path.join(ctx.harnessDir, 'domain-skills');
     // Pass the previous-turn marker so the sidecar loads the saved agent
     // state (conversation memory) for follow-ups in this session.

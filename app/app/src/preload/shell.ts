@@ -77,6 +77,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
         ipcRenderer.invoke('settings:openai-key:test', key),
       delete: (): Promise<void> => ipcRenderer.invoke('settings:openai-key:delete'),
     },
+    downloads: {
+      get: (): Promise<{ directory: string; askWhereToSave: boolean; defaultDirectory: string }> =>
+        ipcRenderer.invoke('settings:downloads:get'),
+      set: (patch: { directory?: string; askWhereToSave?: boolean }): Promise<{ directory: string; askWhereToSave: boolean }> =>
+        ipcRenderer.invoke('settings:downloads:set', patch),
+      chooseDirectory: (): Promise<{ directory?: string; canceled?: boolean }> =>
+        ipcRenderer.invoke('settings:downloads:choose-directory'),
+      openDirectory: (): Promise<{ ok: boolean; error?: string }> =>
+        ipcRenderer.invoke('settings:downloads:open-directory'),
+    },
     privacy: {
       get: (): Promise<{ telemetry: boolean; telemetryUpdatedAt: string | null; version: number }> =>
         ipcRenderer.invoke('consent:get'),

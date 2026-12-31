@@ -28,7 +28,7 @@ export const SIDECAR_VENV_DIR = 'sidecar-venv';
 // Bump when the sidecar source or its pinned browser-use dependency changes so
 // existing user venvs are repaired instead of silently keeping stale packages
 // (e.g. browser-use 1.0.x copied by a pre-pin build).
-export const SIDECAR_RUNTIME_REV = 5;
+export const SIDECAR_RUNTIME_REV = 6;
 const SIDECAR_RUNTIME_MARKER = 'sidecar-runtime.json';
 
 export function sidecarRuntimeIsCurrent(venvDir: string): boolean {

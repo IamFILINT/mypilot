@@ -102,6 +102,13 @@ import { createPillWindow, togglePill, hidePill, sendToPill, setPillHeight, PILL
 import { createLogsWindow, attachToHub as attachLogsToHub, toggleLogs, hideLogs, getLogsWindow, showLogs, setLogsMode, updateLogsAnchor, focusLogsFollowUp } from './logsPill';
 import * as takeoverOverlay from './takeoverOverlay';
 import { sendSessionNotification } from './notifications';
+import {
+  attachDownloadHandler,
+  chooseDownloadsDirectory,
+  getDownloadsSettingsView,
+  openDownloadsDirectory,
+  setDownloadsSettings,
+} from './downloads';
 import { registerHotkeys, unregisterHotkeys, getGlobalCmdbarAccelerator, setGlobalCmdbarAccelerator } from './hotkeys';
 import type { HlEvent } from '../shared/session-schemas';
 // Identity
@@ -404,6 +411,7 @@ app.whenReady().then(async () => {
   bootstrapHarness();
   registerBrowserIdentityHeaders();
   registerChatfileHandler();
+  attachDownloadHandler(session.defaultSession);
   startResourceMonitor(resourceMonitorContext);
 
   // Verify the CDP endpoint at our announced port is actually OUR app
@@ -2034,6 +2042,30 @@ app.whenReady().then(async () => {
     mainLogger.info('main.settings:open');
     openSettingsInShell();
   });
+
+  // Downloads: folder setting + Chromium-style save behavior for the
+  // embedded browser. Agent downloads are handled by the sidecar.
+  ipcMain.handle('settings:downloads:get', () => getDownloadsSettingsView());
+  ipcMain.handle('settings:downloads:set', (_event, payload: unknown) => {
+    const data = payload && typeof payload === 'object'
+      ? payload as { directory?: unknown; askWhereToSave?: unknown }
+      : {};
+    const patch: { directory?: string; askWhereToSave?: boolean } = {};
+    if (typeof data.directory === 'string') {
+      const dir = assertString(data.directory, 'directory', 2000);
+      if (!path.isAbsolute(dir)) throw new Error('directory must be an absolute path');
+      patch.directory = dir;
+    }
+    if (typeof data.askWhereToSave === 'boolean') patch.askWhereToSave = data.askWhereToSave;
+    const next = setDownloadsSettings(patch);
+    mainLogger.info('main.settings:downloads:set', {
+      directory: next.directory,
+      askWhereToSave: next.askWhereToSave,
+    });
+    return next;
+  });
+  ipcMain.handle('settings:downloads:choose-directory', () => chooseDownloadsDirectory());
+  ipcMain.handle('settings:downloads:open-directory', () => openDownloadsDirectory());
 
   ipcMain.handle('settings:app:get-info', () => {
     mainLogger.debug('main.settings:app:get-info');

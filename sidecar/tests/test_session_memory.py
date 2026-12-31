@@ -97,6 +97,19 @@ def test_output_snapshot_detects_new_files(tmp_path: Path) -> None:
     assert changed == ["new.pdf"]
 
 
+def test_copy_to_downloads_dir_copies_and_renames(tmp_path: Path) -> None:
+    src_dir = tmp_path / "outputs"
+    src_dir.mkdir()
+    src = src_dir / "song.mp3"
+    src.write_bytes(b"audio")
+    dest_dir = tmp_path / "Downloads"
+    dest_dir.mkdir()
+    (dest_dir / "song.mp3").write_bytes(b"old")
+    copied = bu_sidecar._copy_to_downloads_dir([str(src), str(src)], dest_dir)
+    assert copied == [dest_dir.resolve() / "song (1).mp3"]
+    assert (dest_dir / "song (1).mp3").read_bytes() == b"audio"
+
+
 def test_load_resume_state_skips_without_resume_flag(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

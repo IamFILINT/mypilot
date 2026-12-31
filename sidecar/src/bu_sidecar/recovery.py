@@ -355,3 +355,4 @@ async def run_with_recovery(
 def _agent_state(agent: Any) -> Any:
     """The Agent's serializable state, used to seed the next attempt."""
     return getattr(agent, "state", None)
+
