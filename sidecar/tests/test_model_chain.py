@@ -7,7 +7,14 @@ from typing import Any
 
 import pytest
 
-from bu_sidecar import DEFAULT_MODEL_CHAIN, FallbackChatModel, _model_chain
+from bu_sidecar import (
+    DEFAULT_MODEL_CHAIN,
+    FallbackChatModel,
+    _agent_options,
+    _agent_timeouts,
+    _llm_timeout_s,
+    _model_chain,
+)
 
 
 class FakeResult:
@@ -53,7 +60,7 @@ def test_fallback_skips_errors_and_empty_completions() -> None:
         FakeClient("b", completion=""),
         FakeClient("c", completion="ok"),
     ]
-    combo = FallbackChatModel(clients, "mypilot/auto")
+    combo = FallbackChatModel(clients, "mypilot/auto", max_attempts=3)
     result = asyncio.run(combo.ainvoke([]))
     assert result.completion == "ok"
     assert [c.calls for c in clients] == [1, 1, 1]
@@ -145,6 +152,83 @@ def test_failed_model_is_cooled_down_and_attempts_are_capped() -> None:
     with pytest.raises(RuntimeError):
         asyncio.run(combo2.ainvoke([]))
     assert clients[3].calls == 1
+
+
+def test_llm_timeout_defaults_allow_slow_gateway_calls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for name in (
+        "BU_LLM_TIMEOUT",
+        "BU_LLM_MAX_ATTEMPTS",
+        "BU_LLM_AGENT_TIMEOUT",
+        "BU_STEP_TIMEOUT",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    assert _llm_timeout_s() == 120.0
+    llm_timeout, step_timeout = _agent_timeouts()
+    assert llm_timeout == 270
+    assert step_timeout >= llm_timeout + 60
+
+
+def test_llm_and_agent_timeouts_honor_env_overrides(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("BU_LLM_TIMEOUT", "120")
+    monkeypatch.setenv("BU_LLM_MAX_ATTEMPTS", "2")
+    monkeypatch.setenv("BU_LLM_AGENT_TIMEOUT", "300")
+    monkeypatch.setenv("BU_STEP_TIMEOUT", "360")
+    assert _llm_timeout_s() == 120.0
+    assert _agent_timeouts() == (300, 360)
+
+
+def test_invalid_timeout_env_falls_back_to_defaults(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("BU_LLM_TIMEOUT", "nope")
+    monkeypatch.setenv("BU_LLM_MAX_ATTEMPTS", "bad")
+    monkeypatch.delenv("BU_LLM_AGENT_TIMEOUT", raising=False)
+    monkeypatch.delenv("BU_STEP_TIMEOUT", raising=False)
+    assert _llm_timeout_s() == 120.0
+    llm_timeout, step_timeout = _agent_timeouts()
+    assert llm_timeout > 120
+    assert step_timeout > llm_timeout
+
+
+def test_agent_options_default_to_small_fast_requests(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for name in (
+        "BU_USE_VISION",
+        "BU_FLASH_MODE",
+        "BU_USE_THINKING",
+        "BU_USE_JUDGE",
+        "BU_ENABLE_PLANNING",
+        "BU_MAX_FAILURES",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    assert _agent_options() == {
+        "use_vision": False,
+        "flash_mode": True,
+        "use_thinking": False,
+        "use_judge": False,
+        "enable_planning": False,
+        "max_failures": 3,
+    }
+
+
+def test_agent_options_honor_env_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("BU_USE_VISION", "true")
+    monkeypatch.setenv("BU_FLASH_MODE", "false")
+    monkeypatch.setenv("BU_USE_JUDGE", "1")
+    monkeypatch.setenv("BU_ENABLE_PLANNING", "yes")
+    monkeypatch.setenv("BU_MAX_FAILURES", "6")
+    options = _agent_options()
+    assert options["use_vision"] is True
+    assert options["flash_mode"] is False
+    assert options["use_thinking"] is True
+    assert options["use_judge"] is True
+    assert options["enable_planning"] is True
+    assert options["max_failures"] == 6
 
 
 def test_single_concrete_model_stays_lazy_and_exposes_identity(

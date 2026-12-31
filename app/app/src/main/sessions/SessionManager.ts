@@ -15,7 +15,7 @@ import {
 
 export type { AgentSession, SessionStatus, SessionEvents };
 
-const STUCK_TIMEOUT_MS = 180_000;
+const STUCK_TIMEOUT_MS = 420_000;
 
 type UserInputEvent = Extract<HlEvent, { type: 'user_input' }>;
 type AttachmentRow = { id: number; name: string; mime: string; bytes: Buffer; size: number; turn_index: number };

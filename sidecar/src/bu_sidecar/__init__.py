@@ -99,10 +99,19 @@ async def run() -> None:
     from .skills import distill_skill, skill_payload_for_run
 
     llm = build_llm()
+    agent_llm_timeout, agent_step_timeout = _agent_timeouts()
+    agent_options = _agent_options()
     skill_text = skill_payload_for_run(task, task_url(task), profile_dir(), seed_skills_dir())
 
     def _make_agent(browser: Any, prior_state: Any) -> Any:
-        kwargs: dict[str, Any] = {"task": task, "llm": llm, "browser": browser}
+        kwargs: dict[str, Any] = {
+            "task": task,
+            "llm": llm,
+            "browser": browser,
+            "llm_timeout": agent_llm_timeout,
+            "step_timeout": agent_step_timeout,
+            **agent_options,
+        }
         if skill_text:
             kwargs["extend_system_message"] = skill_text
         if prior_state is not None:
@@ -119,11 +128,16 @@ async def run() -> None:
     def _on_attempt_ready(agent: Any, browser: Any) -> None:
         # Report the CDP endpoint as soon as the browser starts so the desktop
         # client can attach its embedded live view. Re-attached per attempt
-        # because each attempt gets its own browser.
+        # because each attempt gets its own browser. The wildcard listener
+        # fires on every browser event, so emit each CDP url only once.
+        last_cdp_url: dict[str, str | None] = {"url": None}
+
         async def _on_browser_start(_event: Any) -> None:
             try:
-                if browser.cdp_url:
-                    emit({"type": "browser_launched", "cdp_url": browser.cdp_url})
+                url = browser.cdp_url
+                if url and url != last_cdp_url["url"]:
+                    last_cdp_url["url"] = url
+                    emit({"type": "browser_launched", "cdp_url": url})
             except (Exception, SystemExit):
                 pass
 
@@ -248,9 +262,9 @@ class FallbackChatModel:
         self._cooldown_until: dict[int, float] = {}
         if max_attempts is None:
             try:
-                max_attempts = max(1, int(env("BU_LLM_MAX_ATTEMPTS", default="3") or "3"))
+                max_attempts = max(1, int(env("BU_LLM_MAX_ATTEMPTS", default="2") or "2"))
             except ValueError:
-                max_attempts = 3
+                max_attempts = 2
         if cooldown_s is None:
             try:
                 cooldown_s = max(0.0, float(env("BU_LLM_COOLDOWN", default="120") or "120"))
@@ -355,13 +369,88 @@ def _model_chain(requested: str) -> list[str]:
     return seen
 
 
+def _llm_timeout_s() -> float:
+    """Per-request timeout for one gateway model call (seconds).
+
+    The free gateway's auto-routed models can take 60-100s to answer a full
+    browser-use prompt (the non-streaming response arrives all at once). A
+    60s cap aborted healthy calls, which then cascaded through every fallback
+    model and looked like a broken model/endpoint.
+    """
+    try:
+        timeout = float(env("BU_LLM_TIMEOUT", default="120") or "120")
+    except ValueError:
+        timeout = 120.0
+    return timeout if timeout > 0 else 120.0
+
+
+def _agent_timeouts() -> tuple[int, int]:
+    """(llm_timeout, step_timeout) for browser-use's Agent wrappers.
+
+    browser-use defaults llm_timeout to 75s and step_timeout to 180s. Those
+    wrap the whole FallbackChatModel attempt (all fallback models plus their
+    own timeouts), so they must stay above one call's timeout budget.
+    """
+    try:
+        attempts = max(1, int(env("BU_LLM_MAX_ATTEMPTS", default="2") or "2"))
+    except ValueError:
+        attempts = 2
+    default_llm_timeout = max(120, int(_llm_timeout_s() * attempts) + 30)
+    try:
+        llm_timeout = int(
+            env("BU_LLM_AGENT_TIMEOUT", default=str(default_llm_timeout))
+            or default_llm_timeout
+        )
+    except ValueError:
+        llm_timeout = default_llm_timeout
+    default_step_timeout = max(180, llm_timeout + 60)
+    try:
+        step_timeout = int(
+            env("BU_STEP_TIMEOUT", default=str(default_step_timeout))
+            or default_step_timeout
+        )
+    except ValueError:
+        step_timeout = default_step_timeout
+    return max(1, llm_timeout), max(1, step_timeout)
+
+
+def _env_flag(name: str, *, default: bool) -> bool:
+    raw = env(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in ("1", "true", "yes", "on")
+
+
+def _env_int(name: str, *, default: int, minimum: int = 1) -> int:
+    try:
+        return max(minimum, int(env(name, default=str(default)) or default))
+    except ValueError:
+        return default
+
+
+def _agent_options() -> dict[str, Any]:
+    """Agent options tuned for fast, reliable steps over the shared gateway.
+
+    browser-use defaults to sending a screenshot, a judge call and a planning
+    pass on every step. Over the shared gateway those extra calls made each
+    step slow enough to hit request timeouts. Defaults keep requests small;
+    the BU_* env vars restore the full behaviour when needed.
+    """
+    flash = _env_flag("BU_FLASH_MODE", default=True)
+    return {
+        "use_vision": _env_flag("BU_USE_VISION", default=False),
+        "flash_mode": flash,
+        "use_thinking": _env_flag("BU_USE_THINKING", default=not flash),
+        "use_judge": _env_flag("BU_USE_JUDGE", default=False),
+        "enable_planning": _env_flag("BU_ENABLE_PLANNING", default=False),
+        "max_failures": _env_int("BU_MAX_FAILURES", default=3),
+    }
+
+
 def _build_model_client(model_name: str, token: str, base_url: str) -> Any:
     from browser_use import ChatOpenAI
 
-    try:
-        timeout = float(env("BU_LLM_TIMEOUT", default="60") or "60")
-    except ValueError:
-        timeout = 60.0
+    timeout = _llm_timeout_s()
     try:
         max_retries = max(0, int(env("BU_LLM_MAX_RETRIES", default="0") or "0"))
     except ValueError:
