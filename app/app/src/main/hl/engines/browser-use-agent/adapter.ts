@@ -137,7 +137,14 @@ const browserUseAgentAdapter: EngineAdapter = {
     // and session recordings persist across launches (cloud-style).
     env.BU_PROFILE_DIR = path.join(ctx.harnessDir, 'profiles', ctx.sessionId);
     env.BU_SESSION_DIR = path.join(ctx.harnessDir, 'runs', ctx.sessionId);
+    // Where downloads and produced files are delivered; the app watches this
+    // directory and shows its files to the user.
+    env.BU_OUTPUT_DIR = path.join(ctx.harnessDir, 'outputs', ctx.sessionId);
     env.BU_SEED_SKILLS_DIR = path.join(ctx.harnessDir, 'domain-skills');
+    // Pass the previous-turn marker so the sidecar loads the saved agent
+    // state (conversation memory) for follow-ups in this session.
+    if (ctx.resumeSessionId) env.BU_RESUME_SESSION_ID = ctx.resumeSessionId;
+    else delete env.BU_RESUME_SESSION_ID;
     // Let the sidecar talk to the same CDP REPL the browser harness uses so
     // the desktop live view can attach.
     env.BU_CDP_PORT = String(ctx.cdpPort);
@@ -159,7 +166,12 @@ const browserUseAgentAdapter: EngineAdapter = {
     let terminalDone = false;
     let terminalError: string | undefined;
 
-    if (type === 'sidecar_ready' || type === 'browser_launched') {
+    if (type === 'sidecar_ready') {
+      const sessionId = typeof e.session_id === 'string' && e.session_id ? e.session_id : undefined;
+      return { events: [], capturedSessionId: sessionId };
+    }
+
+    if (type === 'browser_launched') {
       return { events: [] };
     }
 
@@ -296,8 +308,9 @@ const browserUseAgentAdapter: EngineAdapter = {
         terminalDone = true;
         events.push({ type: 'done', summary: summary.slice(0, MAX_PREVIEW), iterations: ctx.iter });
       }
+      const doneSessionId = typeof e.session_id === 'string' && e.session_id ? e.session_id : undefined;
       mainLogger.info('browser-use-agent.done', { steps: e.steps, urls: Array.isArray(e.urls) ? (e.urls as unknown[]).length : 0 });
-      return { events, terminalDone, terminalError };
+      return { events, terminalDone, terminalError, capturedSessionId: doneSessionId };
     }
 
     if (type === 'error') {

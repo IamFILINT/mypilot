@@ -231,11 +231,19 @@ def run_succeeded(history: Any) -> bool:
 class RunOutcome:
     """What the supervised run produced, plus cumulative usage across attempts."""
 
-    def __init__(self, history: Any, usage: dict[str, float], model: str, attempts: int) -> None:
+    def __init__(
+        self,
+        history: Any,
+        usage: dict[str, float],
+        model: str,
+        attempts: int,
+        state: Any = None,
+    ) -> None:
         self.history = history
         self.usage = usage
         self.model = model
         self.attempts = attempts
+        self.state = state
 
     @property
     def usage_payload(self) -> dict[str, Any]:
@@ -314,13 +322,13 @@ async def run_with_recovery(
 
         # A finished task is done, whatever happened to the browser.
         if run_succeeded(history):
-            return RunOutcome(history, cumulative, model, attempt)
+            return RunOutcome(history, cumulative, model, attempt, state=_agent_state(agent))
 
         # The run ended without finishing. Only worth a relaunch if the browser
         # is genuinely gone; otherwise upstream is handling a transient fault.
         alive = await probe(browser_endpoint(browser))
         if alive:
-            return RunOutcome(history, cumulative, model, attempt)
+            return RunOutcome(history, cumulative, model, attempt, state=_agent_state(agent))
 
         if attempt > max_relaunches:
             emit(
@@ -331,7 +339,7 @@ async def run_with_recovery(
                     "reason": "budget_exhausted",
                 }
             )
-            return RunOutcome(history, cumulative, model, attempt)
+            return RunOutcome(history, cumulative, model, attempt, state=_agent_state(agent))
 
         emit(
             {

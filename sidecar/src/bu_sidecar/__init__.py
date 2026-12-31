@@ -19,6 +19,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -48,10 +49,156 @@ def seed_skills_dir() -> Path | None:
     return p if p.is_dir() else None
 
 
+def output_dir() -> Path:
+    """Directory the app watches and shows to the user as session outputs."""
+    raw = env("BU_OUTPUT_DIR")
+    if raw:
+        return Path(raw)
+    sid = env("BU_SESSION_ID", default="current") or "current"
+    return Path("outputs") / sid
+
+
 def task_url(task: str) -> str:
     """First http(s) URL mentioned in the task, if any."""
     m = re.search(r'(https?://[^\s\)\]>,;"]+)', task, flags=re.I)
     return m.group(1) if m else ""
+
+
+STATE_FILENAME = "agent_state.json"
+
+
+def state_file() -> Path:
+    """Per-session browser-use AgentState saved between turns."""
+    return session_dir() / STATE_FILENAME
+
+
+def _load_resume_state() -> tuple[Any, str]:
+    """Return (AgentState, last_url) from the previous turn, or (None, '').
+
+    Only loads when the app asked to resume this session (BU_RESUME_SESSION_ID
+    is set); a fresh run or a rerun ignores any leftover state file.
+    """
+    resume_id = env("BU_RESUME_SESSION_ID")
+    if not resume_id:
+        return None, ""
+    path = state_file()
+    if not path.is_file():
+        return None, ""
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        saved_session = str(payload.get("session_id") or "")
+        current = env("BU_SESSION_ID") or resume_id
+        if saved_session and saved_session != current:
+            return None, ""
+        raw_state = payload.get("agent_state")
+        if not raw_state:
+            return None, ""
+        from browser_use.agent.views import AgentState
+
+        state = AgentState.model_validate(raw_state)
+        state.stopped = False
+        state.paused = False
+        return state, str(payload.get("last_url") or "")
+    except Exception as exc:
+        logging.getLogger("bu_sidecar").warning("resume.state_load_failed: %s", exc)
+        return None, ""
+
+
+def _save_resume_state(agent_state: Any, last_url: str) -> None:
+    """Persist the agent's state so the next turn in this session remembers it."""
+    if agent_state is None:
+        return
+    try:
+        path = state_file()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "version": 1,
+            "session_id": env("BU_SESSION_ID") or "",
+            "updated_at": time.time(),
+            "last_url": last_url,
+            "agent_state": agent_state.model_dump(mode="json"),
+        }
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(path)
+    except Exception as exc:
+        logging.getLogger("bu_sidecar").warning("resume.state_save_failed: %s", exc)
+
+
+def _output_snapshot(out_dir: Path) -> dict[str, tuple[int, int]]:
+    """Map output filenames to (mtime_ns, size) so a run can spot new files."""
+    snap: dict[str, tuple[int, int]] = {}
+    try:
+        for path in out_dir.iterdir():
+            try:
+                if path.is_file():
+                    st = path.stat()
+                    snap[path.name] = (st.st_mtime_ns, st.st_size)
+            except OSError:
+                continue
+    except OSError:
+        pass
+    return snap
+
+
+def _deliver_files(history: Any, out_dir: Path) -> list[Path]:
+    """Copy files referenced by the run into out_dir; return their paths."""
+    candidates: list[str] = []
+
+    def add(raw: Any) -> None:
+        if isinstance(raw, str) and raw.strip():
+            candidates.append(raw.strip())
+
+    try:
+        for result in history.action_results() or []:
+            for attachment in getattr(result, "attachments", None) or []:
+                add(attachment)
+    except Exception:
+        pass
+    try:
+        for action in history.model_actions() or []:
+            if not isinstance(action, dict):
+                continue
+            for payload in action.values():
+                if isinstance(payload, dict):
+                    files = payload.get("files_to_display")
+                    if isinstance(files, list):
+                        for name in files:
+                            add(name)
+    except Exception:
+        pass
+
+    resolved_out = out_dir.resolve()
+    delivered: list[Path] = []
+    for raw in candidates:
+        try:
+            path = Path(raw)
+            resolved = path.resolve() if path.is_absolute() else (Path.cwd() / path).resolve()
+            if not resolved.is_file():
+                continue
+            try:
+                resolved.relative_to(resolved_out)
+                dest = resolved
+            except ValueError:
+                dest = resolved_out / resolved.name
+                if dest.exists() and dest.stat().st_size == resolved.stat().st_size:
+                    pass
+                else:
+                    if dest.exists():
+                        stem, suffix = dest.stem, dest.suffix
+                        n = 2
+                        while dest.exists():
+                            dest = resolved_out / f"{stem} ({n}){suffix}"
+                            n += 1
+                    try:
+                        shutil.copy2(resolved, dest)
+                    except Exception:
+                        continue
+        except Exception:
+            continue
+        if dest not in delivered:
+            delivered.append(dest)
+    return delivered
 
 
 def emit(obj: dict[str, Any]) -> None:
@@ -85,7 +232,11 @@ async def run() -> None:
     if not task:
         raise SidecarError("missing_task")
 
-    emit({"type": "sidecar_ready", "pid": os.getpid()})
+    session_id = env("BU_SESSION_ID") or ""
+    ready: dict[str, Any] = {"type": "sidecar_ready", "pid": os.getpid()}
+    if session_id:
+        ready["session_id"] = session_id
+    emit(ready)
 
     # Import after sidecar_ready so import failures surface as NDJSON
     # events instead of tracebacks the parent can't parse.
@@ -102,8 +253,13 @@ async def run() -> None:
     agent_llm_timeout, agent_step_timeout = _agent_timeouts()
     agent_options = _agent_options()
     skill_text = skill_payload_for_run(task, task_url(task), profile_dir(), seed_skills_dir())
+    # State saved by an earlier turn in this session (only when the app asked
+    # to resume). Gives the model the earlier prompts, steps, plan and results.
+    saved_state, resume_url = _load_resume_state()
 
     def _make_agent(browser: Any, prior_state: Any) -> Any:
+        state = prior_state if prior_state is not None else saved_state
+        is_resume = prior_state is None and saved_state is not None
         kwargs: dict[str, Any] = {
             "task": task,
             "llm": llm,
@@ -114,16 +270,29 @@ async def run() -> None:
         }
         if skill_text:
             kwargs["extend_system_message"] = skill_text
-        if prior_state is not None:
+        if state is not None:
             # Carry the file system, failure counters, and the rest of the agent
             # state onto the new browser. browser-use cannot resume a reasoning
             # loop onto a different browser, so the agent re-plans; artifacts it
             # already wrote and the profile's logins survive.
             try:
-                kwargs["injected_agent_state"] = prior_state
+                kwargs["injected_agent_state"] = state
             except Exception:
                 pass
-        return Agent(**kwargs)
+        agent = Agent(**kwargs)
+        if is_resume:
+            # Continue the conversation: append this turn as a follow-up task
+            # and reopen the page the last turn finished on.
+            try:
+                agent.add_new_task(task)
+                agent.state.follow_up_task = False
+                if resume_url:
+                    agent.initial_actions = agent._convert_initial_actions(
+                        [{"navigate": {"url": resume_url, "new_tab": False}}]
+                    )
+            except Exception as exc:
+                logging.getLogger("bu_sidecar").warning("resume.attach_failed: %s", exc)
+        return agent
 
     def _on_attempt_ready(agent: Any, browser: Any) -> None:
         # Report the CDP endpoint as soon as the browser starts so the desktop
@@ -158,6 +327,17 @@ async def run() -> None:
         except ValueError:
             pass
 
+    base_max_steps = int(env("BU_MAX_STEPS", default="50"))
+    restored_steps = (
+        int(getattr(saved_state, "n_steps", 0) or 0) if saved_state is not None else 0
+    )
+    out_dir = output_dir()
+    try:
+        out_dir.mkdir(parents=True, exist_ok=True)
+    except Exception:
+        pass
+    outputs_before = _output_snapshot(out_dir)
+
     outcome = await run_with_recovery(
         make_agent=_make_agent,
         build_browser=build_browser,
@@ -165,38 +345,62 @@ async def run() -> None:
         read_totals=_usage_totals,
         emit=emit,
         max_relaunches=max_relaunches,
-        max_steps=int(env("BU_MAX_STEPS", default="50")),
+        max_steps=base_max_steps + restored_steps,
     )
     history = outcome.history
+    urls = [str(u) for u in (history.urls() or []) if u]
+    last_url = urls[-1] if urls else ""
+    _save_resume_state(outcome.state, last_url)
 
     # Cumulative across attempts: the desktop subtracts what it already metered
     # from these totals and clamps at zero, so a per-attempt total would drop
     # every token spent after a relaunch.
     usage_payload: dict[str, Any] = outcome.usage_payload
 
-    final = history.final_result() or "(no result)"
+    delivered = _deliver_files(history, out_dir) if out_dir.is_dir() else []
+    seen = {path.resolve() for path in delivered}
+    for name, meta in sorted(_output_snapshot(out_dir).items()):
+        if outputs_before.get(name) == meta:
+            continue
+        path = (out_dir / name).resolve()
+        if path not in seen:
+            seen.add(path)
+            delivered.append(path)
+    rel_paths = [
+        f"outputs/{session_id}/{path.name}" if session_id else f"outputs/{path.name}"
+        for path in delivered
+    ]
+    final_text = (history.final_result() or "").strip()
+    if rel_paths:
+        if not final_text:
+            final_text = "Task completed. Saved the requested file(s)."
+        final_text += "\n\nFiles saved to:\n" + "\n".join(f"- {p}" for p in rel_paths)
+    final = final_text or "(no result)"
     try:
         distill_skill(
             profile_dir(),
             task,
             str(final),
-            url=history.urls()[-1] if (history.urls() or []) and history.urls()[-1] else "",
+            url=last_url,
             action_names=history.action_names() or [],
             was_successful=not (history.errors() or []),
         )
     except Exception:
         pass
-    emit(
-        {
-            "type": "done",
-            "summary": str(final)[:MAX_TEXT],
-            "steps": history.number_of_steps(),
-            "attempts": outcome.attempts,
-            "usage": usage_payload,
-            "urls": [str(u) for u in (history.urls() or []) if u][:50],
-            "errors": [str(e) for e in (history.errors() or []) if e][:20],
-        }
-    )
+    done: dict[str, Any] = {
+        "type": "done",
+        "summary": str(final)[:MAX_TEXT],
+        "steps": history.number_of_steps(),
+        "attempts": outcome.attempts,
+        "usage": usage_payload,
+        "urls": urls[:50],
+        "errors": [str(e) for e in (history.errors() or []) if e][:20],
+    }
+    if session_id:
+        done["session_id"] = session_id
+    if rel_paths:
+        done["files"] = rel_paths
+    emit(done)
 
 
 # Default OpenAI-compatible gateway. This endpoint is public and shared by
@@ -535,26 +739,37 @@ def build_browser() -> Any:
     prof_dir.mkdir(parents=True, exist_ok=True)
     recordings = sess_dir / "recordings"
     recordings.mkdir(parents=True, exist_ok=True)
+    out_dir = output_dir()
+    out_dir.mkdir(parents=True, exist_ok=True)
 
     kwargs: dict[str, Any] = {
         "headless": (env("BU_HEADLESS", default="true") or "true").lower() in ("1", "true", "yes"),
         "user_data_dir": str(prof_dir),
         "record_video_dir": str(recordings),
+        "downloads_path": str(out_dir),
+        "accept_downloads": True,
         "no_viewport": True,
     }
     executable = resolve_patchright_chromium()
     if executable:
         kwargs["executable_path"] = executable
 
-    try:
-        return Browser(**kwargs)
-    except TypeError as exc:
-        # browser-use 1.0 removed record_video_dir; keep the sidecar bootable
-        # if a mismatched runtime is ever provisioned despite the pinned dep.
-        if "record_video_dir" in str(exc):
-            kwargs.pop("record_video_dir", None)
+    # Keep the sidecar bootable if a mismatched browser-use runtime is ever
+    # provisioned despite the pinned dep and drops an optional keyword.
+    optional = ("record_video_dir", "downloads_path", "accept_downloads")
+    while True:
+        try:
             return Browser(**kwargs)
-        raise
+        except TypeError as exc:
+            message = str(exc)
+            removed = False
+            for key in optional:
+                if key in kwargs and key in message:
+                    kwargs.pop(key, None)
+                    removed = True
+                    break
+            if not removed:
+                raise
 
 
 def _chrome_binary(root: Path) -> Path | None:
@@ -699,6 +914,9 @@ def attach_step_stream(agent: Any) -> None:
                 }
 
             emit(payload)
+            # Keep the saved state current so a follow-up after an
+            # interrupted or killed run still remembers the last step.
+            _save_resume_state(getattr(agent, "state", None), str(payload.get("url") or ""))
         except (Exception, SystemExit):
             pass  # streaming must never kill the run
 
