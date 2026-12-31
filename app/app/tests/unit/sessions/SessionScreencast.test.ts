@@ -31,8 +31,10 @@ function makeScreencast(wc: WebContents | null): {
   sent: ReturnType<typeof vi.fn>;
   pool: BrowserPool;
   setWindowDestroyed: (destroyed: boolean) => void;
+  setWindowVisible: (visible: boolean) => void;
 } {
   let windowDestroyed = false;
+  let windowVisible = true;
   const pool = {
     getWebContents: vi.fn(() => wc),
     parkForPreview: vi.fn(async () => ({ ok: true, parkedByUs: false })),
@@ -42,6 +44,7 @@ function makeScreencast(wc: WebContents | null): {
   const screencast = new SessionScreencast(pool);
   screencast.setWindow({
     isDestroyed: vi.fn(() => windowDestroyed),
+    isVisible: vi.fn(() => windowVisible),
     webContents: { send: sent },
   } as unknown as BrowserWindow);
   return {
@@ -49,6 +52,7 @@ function makeScreencast(wc: WebContents | null): {
     sent,
     pool,
     setWindowDestroyed: (destroyed: boolean) => { windowDestroyed = destroyed; },
+    setWindowVisible: (visible: boolean) => { windowVisible = visible; },
   };
 }
 
@@ -273,6 +277,46 @@ describe('SessionScreencast', () => {
     await vi.advanceTimersByTimeAsync(3000);
     expect(wc.debugger.sendCommand).toHaveBeenCalledTimes(2);
     expect(sent).not.toHaveBeenCalled();
+
+    await screencast.stop('s1');
+  });
+
+  it('skips captures while the window is hidden', async () => {
+    vi.useFakeTimers();
+    const wc = mockWebContents();
+    const { screencast, sent, setWindowVisible } = makeScreencast(wc);
+
+    setWindowVisible(false);
+    await expect(screencast.start('s1')).resolves.toEqual({ ok: true });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(wc.debugger.sendCommand).not.toHaveBeenCalled();
+    expect(sent).not.toHaveBeenCalled();
+
+    setWindowVisible(true);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(wc.debugger.sendCommand).toHaveBeenCalled();
+    expect(sent).toHaveBeenCalledWith('session-preview-frame', 's1', 'jpeg-bytes');
+
+    await screencast.stop('s1');
+  });
+
+  it('backs off after repeated capture failures', async () => {
+    vi.useFakeTimers();
+    const wc = mockWebContents({ hangCapture: true });
+    const { screencast } = makeScreencast(wc);
+
+    await screencast.start('s1');
+    expect(wc.debugger.sendCommand).toHaveBeenCalledTimes(1);
+
+    // First timeout at 2500ms; retry at the next 1000ms tick => 2 attempts.
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(wc.debugger.sendCommand).toHaveBeenCalledTimes(2);
+
+    // Second timeout marks 2 consecutive failures and schedules a 2s backoff
+    // (next attempt at t=5500+2000=7500, picked up on the 8000 tick); the
+    // third timeout backs off 4s, so only 3 captures happen through t=12000.
+    await vi.advanceTimersByTimeAsync(9000);
+    expect(wc.debugger.sendCommand).toHaveBeenCalledTimes(3);
 
     await screencast.stop('s1');
   });

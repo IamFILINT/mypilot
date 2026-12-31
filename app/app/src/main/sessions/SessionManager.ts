@@ -15,7 +15,7 @@ import {
 
 export type { AgentSession, SessionStatus, SessionEvents };
 
-const STUCK_TIMEOUT_MS = 30_000;
+const STUCK_TIMEOUT_MS = 180_000;
 
 type UserInputEvent = Extract<HlEvent, { type: 'user_input' }>;
 type AttachmentRow = { id: number; name: string; mime: string; bytes: Buffer; size: number; turn_index: number };
@@ -237,6 +237,7 @@ export class SessionManager extends EventEmitter {
 
     const resumed = session.status === 'idle';
     session.status = 'running';
+    session.lastActivityAt = Date.now();
     this.db.updateSessionStatus(id, 'running');
     const abortController = new AbortController();
     this.abortControllers.set(id, abortController);
@@ -340,6 +341,7 @@ export class SessionManager extends EventEmitter {
     session.status = 'running';
     session.error = undefined;
     session.canResume = true;
+    session.lastActivityAt = Date.now();
     this.db.updateSessionStatus(id, 'running');
     this.resetStuckTimer(id);
     mainLogger.info('SessionManager.resumePausedSession', {
@@ -360,6 +362,7 @@ export class SessionManager extends EventEmitter {
     session.output.push(event);
     const seq = session.output.length - 1;
     this.db.appendEvent(id, seq, event);
+    session.lastActivityAt = Date.now();
 
     if (event.type !== 'thinking') {
       mainLogger.info('SessionManager.appendOutput.event', {
@@ -520,6 +523,7 @@ export class SessionManager extends EventEmitter {
 
     session.status = 'running';
     session.error = undefined;
+    session.lastActivityAt = Date.now();
     this.db.updateSessionStatus(id, 'running');
     const abortController = new AbortController();
     this.abortControllers.set(id, abortController);
@@ -582,6 +586,7 @@ export class SessionManager extends EventEmitter {
     session.output = [];
     session.error = undefined;
     session.status = 'running';
+    session.lastActivityAt = Date.now();
     session.createdAt = Date.now();
     this.db.updateCreatedAt(id, session.createdAt);
     this.db.updateSessionStatus(id, 'running');

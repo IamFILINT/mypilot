@@ -380,4 +380,40 @@ describe('SessionManager persistence', () => {
 
     manager.destroy();
   });
+
+  it('does not mark a session stuck after 30s and tracks event activity', () => {
+    vi.useFakeTimers();
+    try {
+      const manager = new SessionManager(tempDbPath());
+      const id = manager.createSession('Open example.com');
+
+      manager.startSession(id);
+      expect(manager.getSession(id)?.lastActivityAt).toBeTypeOf('number');
+
+      vi.advanceTimersByTime(30_000);
+      expect(manager.getSession(id)?.status).toBe('running');
+
+      vi.advanceTimersByTime(100_000);
+      expect(manager.getSession(id)?.status).toBe('running');
+
+      manager.appendOutput(id, { type: 'user_input', text: 'hi' });
+      const activityAfterEvent = manager.getSession(id)?.lastActivityAt ?? 0;
+
+      // A long quiet LLM call (e.g. 179s) must not be flagged while under the
+      // 180s threshold; one more second past it marks the session stuck.
+      vi.advanceTimersByTime(179_000);
+      expect(manager.getSession(id)?.status).toBe('running');
+      expect(manager.getSession(id)?.lastActivityAt).toBe(activityAfterEvent);
+      vi.advanceTimersByTime(2_000);
+      expect(manager.getSession(id)?.status).toBe('stuck');
+
+      // Any new engine event revives the session.
+      manager.appendOutput(id, { type: 'tool_call', name: 'open', args: {}, iteration: 1 });
+      expect(manager.getSession(id)?.status).toBe('running');
+
+      manager.destroy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

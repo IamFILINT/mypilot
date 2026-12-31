@@ -20,6 +20,7 @@ import logging
 import os
 import re
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -219,22 +220,48 @@ DEFAULT_MODEL_CHAIN: tuple[str, ...] = (
 class FallbackChatModel:
     """browser-use BaseChatModel-compatible wrapper for a model combo.
 
-    Tries each underlying ChatOpenAI client in order on any provider error
-    (HTTP 4xx/5xx, rate limit, timeout, connection reset, malformed response)
-    or empty completion. The model that answered last is tried first on the
-    next call, so a slightly flaky first choice does not add latency to every
-    step. browser-use registers this wrapper with its token cost service and
+    Tries underlying clients in order on any provider error (HTTP 4xx/5xx,
+    rate limit, timeout, connection reset, malformed response) or empty
+    completion. The model that answered last is tried first on the next call,
+    and a model that just failed is put on a short cooldown so one broken
+    provider does not add its timeout to every single step. Client creation is
+    lazy (see _LazyModelClient) so a run does not build 16 HTTP clients up
+    front. browser-use registers this wrapper with its token cost service and
     reads ``model`` / ``provider`` / ``name`` from it.
     """
 
     _verified_api_keys = False
 
-    def __init__(self, clients: list[Any], combo_name: str) -> None:
+    def __init__(
+        self,
+        clients: list[Any],
+        combo_name: str,
+        *,
+        max_attempts: int | None = None,
+        cooldown_s: float | None = None,
+        timeout_s: float | None = None,
+        clock: Any = time.monotonic,
+    ) -> None:
         self._clients = clients
         self._preferred = 0
+        self._clock = clock
+        self._cooldown_until: dict[int, float] = {}
+        if max_attempts is None:
+            try:
+                max_attempts = max(1, int(env("BU_LLM_MAX_ATTEMPTS", default="3") or "3"))
+            except ValueError:
+                max_attempts = 3
+        if cooldown_s is None:
+            try:
+                cooldown_s = max(0.0, float(env("BU_LLM_COOLDOWN", default="120") or "120"))
+            except ValueError:
+                cooldown_s = 120.0
+        self._max_attempts = max(1, max_attempts)
+        self._cooldown_s = cooldown_s
+        self._timeout_s = timeout_s
         self.model = combo_name
         self.provider = "openai"
-        self.base_url = getattr(clients[0], "base_url", None)
+        self.base_url = getattr(clients[0], "base_url", None) if clients else None
         self._logger = logging.getLogger("bu_sidecar")
 
     @property
@@ -255,18 +282,35 @@ class FallbackChatModel:
                 }
             )
 
+    def _run_client(self, client: Any, messages: Any, output_format: Any, **kwargs: Any) -> Any:
+        coro = client.ainvoke(messages, output_format, **kwargs)
+        if self._timeout_s and self._timeout_s > 0:
+            return asyncio.wait_for(coro, timeout=self._timeout_s)
+        return coro
+
     async def ainvoke(self, messages: Any, output_format: Any = None, **kwargs: Any) -> Any:
+        now = self._clock()
         order = [self._preferred] + [
             i for i in range(len(self._clients)) if i != self._preferred
         ]
+        eligible = [i for i in order if self._cooldown_until.get(i, 0.0) <= now]
+        if not eligible:
+            # Everything is cooling down; clear the slate so a call still has a
+            # chance to recover instead of failing without contacting anyone.
+            self._cooldown_until.clear()
+            eligible = order
+        attempts = eligible[: self._max_attempts]
         last_exc: Exception | None = None
-        for pos, idx in enumerate(order):
+        for pos, idx in enumerate(attempts):
             client = self._clients[idx]
-            next_model = self._clients[order[pos + 1]].model if pos + 1 < len(order) else None
+            next_idx = attempts[pos + 1] if pos + 1 < len(attempts) else None
+            next_model = self._clients[next_idx].model if next_idx is not None else None
             try:
-                result = await client.ainvoke(messages, output_format, **kwargs)
+                result = await self._run_client(client, messages, output_format, **kwargs)
             except Exception as exc:
                 last_exc = exc
+                if self._cooldown_s > 0:
+                    self._cooldown_until[idx] = self._clock() + self._cooldown_s
                 self._logger.warning(
                     "llm.fallback model=%s failed=%s: %s",
                     client.model,
@@ -278,11 +322,14 @@ class FallbackChatModel:
             completion = str(getattr(result, "completion", "") or "")
             if output_format is None and not completion.strip():
                 last_exc = SidecarError(f"empty_completion: {client.model}")
+                if self._cooldown_s > 0:
+                    self._cooldown_until[idx] = self._clock() + self._cooldown_s
                 self._logger.warning(
                     "llm.fallback model=%s returned empty completion", client.model
                 )
                 self._notify_fallback(next_model, f"Model {client.model} returned no text")
                 continue
+            self._cooldown_until.pop(idx, None)
             self._preferred = idx
             return result
         if last_exc is not None:
@@ -312,9 +359,9 @@ def _build_model_client(model_name: str, token: str, base_url: str) -> Any:
     from browser_use import ChatOpenAI
 
     try:
-        timeout = float(env("BU_LLM_TIMEOUT", default="120") or "120")
+        timeout = float(env("BU_LLM_TIMEOUT", default="60") or "60")
     except ValueError:
-        timeout = 120.0
+        timeout = 60.0
     try:
         max_retries = max(0, int(env("BU_LLM_MAX_RETRIES", default="0") or "0"))
     except ValueError:
@@ -326,6 +373,38 @@ def _build_model_client(model_name: str, token: str, base_url: str) -> Any:
         timeout=timeout,
         max_retries=max_retries,
     )
+
+
+class _LazyModelClient:
+    """Creates the real ChatOpenAI client only when this model is first tried.
+
+    Building every fallback client up front instantiated a dozen HTTP clients
+    at process start for models a healthy run never touches.
+    """
+
+    def __init__(self, model_name: str, token: str, base_url: str) -> None:
+        self.model = model_name
+        self.provider = "openai"
+        self.base_url = base_url
+        self._token = token
+        self._base_url = base_url
+        self._client: Any = None
+
+    @property
+    def name(self) -> str:
+        return self.model
+
+    @property
+    def model_name(self) -> str:
+        return self.model
+
+    def _ensure(self) -> Any:
+        if self._client is None:
+            self._client = _build_model_client(self.model, self._token, self._base_url)
+        return self._client
+
+    async def ainvoke(self, messages: Any, output_format: Any = None, **kwargs: Any) -> Any:
+        return await self._ensure().ainvoke(messages, output_format, **kwargs)
 
 
 def build_llm():
@@ -345,7 +424,7 @@ def build_llm():
 
     requested = env("BU_MODEL", default=DEFAULT_MODEL) or DEFAULT_MODEL
     chain = _model_chain(requested)
-    clients = [_build_model_client(name, token, base_url) for name in chain]
+    clients = [_LazyModelClient(name, token, base_url) for name in chain]
     if len(clients) == 1:
         return clients[0]
     return FallbackChatModel(clients, combo_name=requested)

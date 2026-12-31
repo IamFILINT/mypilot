@@ -469,8 +469,26 @@ app.whenReady().then(async () => {
   const drainingQueuedFollowUps = new Set<string>();
   const activeRunIds = new Map<string, number>();
   const activeRunControls = new Map<string, { runId: number; control: EngineRunControl }>();
+  const liveRuns = new Set<number>();
+  const ignoredRunIds = new Set<number>();
+  const runProcessPids = new Map<number, number>();
+  const runExitWaiters = new Map<number, Array<() => void>>();
   let nextRunId = 0;
   const startingSessionIds = new Set<string>();
+
+  // Safety net for detached sidecar process groups: if the app exits while a
+  // sidecar/Chromium tree is still alive, the OS would reparent it and it
+  // would keep consuming memory forever. Reap every live run synchronously on
+  // process exit (the graceful SIGTERM path has already fired in before-quit).
+  process.on('exit', () => {
+    for (const pid of runProcessPids.values()) {
+      try { process.kill(-pid, 'SIGKILL'); }
+      catch {
+        try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ }
+      }
+    }
+    runProcessPids.clear();
+  });
 
   // pill:submit — creates a session via the standard pipeline, hides pill
   ipcMain.handle('pill:submit', async (_event, payload: unknown) => {
@@ -782,6 +800,7 @@ app.whenReady().then(async () => {
   function beginEngineRun(id: string): number {
     const runId = ++nextRunId;
     activeRunIds.set(id, runId);
+    liveRuns.add(runId);
     return runId;
   }
 
@@ -792,20 +811,95 @@ app.whenReady().then(async () => {
     if (activeRunControls.get(id)?.runId === runId) {
       activeRunControls.delete(id);
     }
+    liveRuns.delete(runId);
+    ignoredRunIds.delete(runId);
+    runProcessPids.delete(runId);
+    const waiters = runExitWaiters.get(runId);
+    if (waiters) {
+      runExitWaiters.delete(runId);
+      for (const resolve of waiters) resolve();
+    }
+  }
+
+  function waitForRunExit(runId: number, timeoutMs = 2500): Promise<void> {
+    if (!liveRuns.has(runId)) return Promise.resolve();
+    return new Promise((resolve) => {
+      let settled = false;
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        resolve();
+      };
+      const waiters = runExitWaiters.get(runId) ?? [];
+      waiters.push(done);
+      runExitWaiters.set(runId, waiters);
+      timer = setTimeout(() => {
+        const current = runExitWaiters.get(runId);
+        if (current) {
+          const next = current.filter((fn) => fn !== done);
+          if (next.length > 0) runExitWaiters.set(runId, next);
+          else runExitWaiters.delete(runId);
+        }
+        done();
+      }, timeoutMs);
+      timer.unref?.();
+    });
   }
 
   function bindRunControl(id: string, runId: number): (control: EngineRunControl) => void {
     return (control) => {
-      if (activeRunIds.get(id) !== runId) return;
+      if (activeRunIds.get(id) !== runId) {
+        // Stale run finished before its control was bound: make sure the
+        // process cannot linger, then ignore it.
+        control.terminate();
+        return;
+      }
       activeRunControls.set(id, { runId, control });
+      if (control.pid) runProcessPids.set(runId, control.pid);
     };
   }
 
   function terminateActiveRunControl(id: string): void {
     const active = activeRunControls.get(id);
+    const terminalRunId = active?.runId ?? activeRunIds.get(id);
+    if (terminalRunId != null) ignoredRunIds.add(terminalRunId);
+    const ctrl = sessionManager.getAbortController(id);
+    if (ctrl && !ctrl.signal.aborted) {
+      ctrl.abort();
+    }
     if (!active) return;
     active.control.terminate();
     activeRunControls.delete(id);
+  }
+
+  async function terminateSessionRunAndWait(id: string): Promise<void> {
+    const runId = activeRunIds.get(id);
+    terminateActiveRunControl(id);
+    if (runId != null) await waitForRunExit(runId, 2500);
+  }
+
+  /** Kill paused agent processes that the user moved on from. A paused run
+   *  keeps its SIGSTOPped sidecar and Chromium tree resident (~1-2 GB), so
+   *  starting/resuming another session must not leave it behind. Awaits the
+   *  terminated process groups so the new run never overlaps the old one. */
+  async function cleanupPausedSessions(exceptId: string): Promise<void> {
+    const waits: Array<Promise<void>> = [];
+    for (const session of sessionManager.listSessions()) {
+      if (session.id === exceptId) continue;
+      if (session.status !== 'paused') continue;
+      mainLogger.info('main.pausedSession.cleanup', { id: session.id, trigger: exceptId });
+      const previousRunId = activeRunIds.get(session.id);
+      terminateActiveRunControl(session.id);
+      sessionManager.cancelSession(session.id);
+      queuedFollowUps.delete(session.id);
+      drainingQueuedFollowUps.delete(session.id);
+      takeoverOverlay.hide(session.id, shellWindow);
+      browserPool.destroy(session.id, shellWindow ?? undefined);
+      if (previousRunId != null) waits.push(waitForRunExit(previousRunId, 2500));
+    }
+    if (waits.length > 0) await Promise.all(waits);
   }
 
   function pauseSessionFromMain(
@@ -837,11 +931,12 @@ app.whenReady().then(async () => {
     return result;
   }
 
-  function resumePausedRun(id: string, source: 'button' | 'logs' | 'resume'): { resumed?: boolean; error?: string } {
+  async function resumePausedRun(id: string, source: 'button' | 'logs' | 'resume'): Promise<{ resumed?: boolean; error?: string }> {
     const active = activeRunControls.get(id);
     if (!active) {
       return { error: 'Paused agent process is no longer available.' };
     }
+    await cleanupPausedSessions(id);
     const controlResult = active.control.resume();
     if (!controlResult.resumed) return controlResult;
     const result = sessionManager.resumePausedSession(id);
@@ -915,6 +1010,10 @@ app.whenReady().then(async () => {
   }
 
   function shouldIgnoreEngineEvent(id: string, eventType: HlEvent['type'] | 'exception', runId?: number): boolean {
+    if (runId != null && ignoredRunIds.has(runId)) {
+      mainLogger.info('main.engineEvent.ignoredTerminatedRun', { id, eventType, runId });
+      return true;
+    }
     const activeRunId = activeRunIds.get(id);
     if (runId != null && activeRunId != null && activeRunId !== runId) {
       mainLogger.info('main.engineEvent.ignoredStaleRun', { id, eventType, runId, activeRunId });
@@ -965,6 +1064,11 @@ app.whenReady().then(async () => {
     if (currentSession.status !== 'idle' && currentSession.status !== 'paused' && currentSession.status !== 'stopped') {
       return { error: `Session ${validatedId} is ${currentSession.status}, expected idle, paused, or stopped` };
     }
+    if (activeRunControls.has(validatedId) || activeRunIds.has(validatedId)) {
+      mainLogger.warn('main.sessions:resume.alreadyRunning', { id: validatedId, source });
+      return { error: 'This session already has a live agent process.' };
+    }
+    await cleanupPausedSessions(validatedId);
     await browserPool.markSessionActive(validatedId);
 
     let attachmentTurnIndex: number | undefined;
@@ -1062,8 +1166,7 @@ app.whenReady().then(async () => {
       const status = sessionManager.getSessionStatus(id);
       mainLogger.info('main.sessions.followUpDrain', { id, boundary, status });
       if (status === 'running' || status === 'stuck') {
-        const ctrl = sessionManager.getAbortController(id);
-        if (ctrl) ctrl.abort();
+        const previousRunId = activeRunIds.get(id);
         terminateActiveRunControl(id);
         const paused = sessionManager.pauseSession(id, { notify: false });
         if (!paused.paused) {
@@ -1072,6 +1175,9 @@ app.whenReady().then(async () => {
           mainLogger.warn('main.sessions.followUpDrain.pauseFailed', { id, boundary, error: paused.error });
           return;
         }
+        // Wait for the old sidecar process group to exit before spawning the
+        // follow-up run, so two sidecars never overlap for one session.
+        if (previousRunId != null) await waitForRunExit(previousRunId, 2500);
       }
 
       const result = await resumeSessionWithAgent(id, next.prompt, next.attachments, 'queued-follow-up');
@@ -1100,6 +1206,11 @@ app.whenReady().then(async () => {
     let view: ReturnType<typeof browserPool.create> | null = null;
 
     try {
+      if (activeRunControls.has(id) || activeRunIds.has(id)) {
+        mainLogger.warn('main.startSessionWithAgent.terminatingPreviousRun', { id });
+        await terminateSessionRunAndWait(id);
+      }
+      await cleanupPausedSessions(id);
       const engineId = await assertSessionEngineReady(id);
       mainLogger.info('main.startSessionWithAgent.timing', { id, step: 'enginePreflight', ms: Date.now() - t0, engineId });
 
@@ -1333,7 +1444,8 @@ app.whenReady().then(async () => {
     const session = sessionManager.getSession(validatedId);
     if (!session) return { error: 'Session not found' };
 
-    terminateActiveRunControl(validatedId);
+    await terminateSessionRunAndWait(validatedId);
+    await cleanupPausedSessions(validatedId);
     browserPool.destroy(validatedId, shellWindow ?? undefined);
 
     const engineId = sessionManager.getSessionEngine(validatedId) ?? DEFAULT_ENGINE_ID;
@@ -2027,6 +2139,14 @@ app.whenReady().then(async () => {
       ctrl.abort();
     }
     activeAgents.clear();
+    // Terminate every live (including paused) sidecar+Chromium process group;
+    // sessionManager.destroy() below aborts their controllers, and the
+    // process 'exit' handler SIGKILLs anything still left.
+    for (const id of Array.from(activeRunControls.keys())) {
+      mainLogger.info('main.beforeQuit.terminateRun', { id });
+      terminateActiveRunControl(id);
+    }
+    void sessionScreencast.stopAll().catch(() => {});
     browserPool.destroyAll(shellWindow ?? undefined);
     stopResourceMonitor();
     sessionManager.destroy();

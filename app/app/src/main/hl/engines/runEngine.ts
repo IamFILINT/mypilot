@@ -28,8 +28,13 @@ import type {
 import type { HlEvent } from '../../../shared/session-schemas';
 import type { WebContents } from 'electron';
 
-async function resolveTargetIdForWebContents(wc: WebContents): Promise<string> {
+async function resolveTargetIdForWebContents(wc: WebContents | undefined | null): Promise<string> {
+  if (!wc) throw new Error('browser view is not available');
+  if (typeof wc.isDestroyed === 'function' && wc.isDestroyed()) {
+    throw new Error('browser view was destroyed');
+  }
   const dbg = wc.debugger;
+  if (!dbg) throw new Error('browser view has no debugger');
   const attachedByUs = !dbg.isAttached();
   if (attachedByUs) dbg.attach('1.3');
   try {
@@ -126,6 +131,11 @@ export async function runEngine(opts: RunEngineOptions): Promise<void> {
     const msg = `Failed to resolve CDP target id: ${(err as Error).message}`;
     engineLogger.error('engines.run.resolveTarget.failed', { engineId: opts.engineId, error: msg });
     opts.onEvent({ type: 'error', message: msg });
+    return;
+  }
+
+  if (opts.signal?.aborted) {
+    opts.onEvent({ type: 'done', summary: 'Halted by user', iterations: 0 });
     return;
   }
 
@@ -299,6 +309,12 @@ export async function runEngine(opts: RunEngineOptions): Promise<void> {
   }
 
   let controlState: 'running' | 'paused' | 'terminated' = 'running';
+  let abortKillTimer: ReturnType<typeof setTimeout> | null = null;
+  const clearAbortKillTimer = () => {
+    if (!abortKillTimer) return;
+    clearTimeout(abortKillTimer);
+    abortKillTimer = null;
+  };
   const signalRun = (signal: NodeJS.Signals): { ok: boolean; error?: string } => {
     if (!child.pid) return { ok: false, error: 'Agent process is not available yet.' };
     try {
@@ -352,6 +368,19 @@ export async function runEngine(opts: RunEngineOptions): Promise<void> {
       }
       controlState = 'terminated';
       signalRun('SIGTERM');
+      // Always escalate: a paused Python process or a Chromium child may
+      // ignore SIGTERM, and the process group is detached from Electron.
+      clearAbortKillTimer();
+      abortKillTimer = setTimeout(() => {
+        if (child.exitCode !== null || child.signalCode !== null) return;
+        engineLogger.warn('engines.run.control.sigkill', {
+          engineId: adapter.id,
+          sessionId: opts.sessionId,
+          pid: child.pid,
+        });
+        signalRun('SIGKILL');
+      }, 1500);
+      abortKillTimer.unref?.();
     },
   };
   opts.onRunControl?.(control);
@@ -372,22 +401,11 @@ export async function runEngine(opts: RunEngineOptions): Promise<void> {
     }
   }
 
-  let abortKillTimer: ReturnType<typeof setTimeout> | null = null;
-  const clearAbortKillTimer = () => {
-    if (!abortKillTimer) return;
-    clearTimeout(abortKillTimer);
-    abortKillTimer = null;
-  };
   const onAbort = () => {
     control.terminate();
-    clearAbortKillTimer();
-    abortKillTimer = setTimeout(() => {
-      if (child.exitCode !== null || child.signalCode !== null) return;
-      signalRun('SIGKILL');
-    }, 1500);
-    abortKillTimer.unref?.();
   };
   opts.signal?.addEventListener('abort', onAbort);
+  if (opts.signal?.aborted) onAbort();
 
   // 5. Outputs watcher — emits one file_output event per completed file write.
   //    `fs.watch` fires repeatedly while a file is being written; if we emit
@@ -686,12 +704,21 @@ export async function runEngine(opts: RunEngineOptions): Promise<void> {
     }
   });
 
+  const killProcessGroupLeftovers = (): void => {
+    // The sidecar runs in its own process group (detached) so its Chromium
+    // children survive a crashed/exited Python parent unless we reap the
+    // whole group explicitly.
+    if (!useProcessGroup || !child.pid) return;
+    try { process.kill(-child.pid, 'SIGKILL'); } catch { /* group already gone */ }
+  };
+
   await new Promise<void>((resolve) => {
     child.on('close', (code, sig) => {
       controlState = 'terminated';
       unregisterResourceOwner(child.pid);
       opts.signal?.removeEventListener('abort', onAbort);
       clearAbortKillTimer();
+      killProcessGroupLeftovers();
       flushHarnessChanges();
       flushOutputs();
       closeWatchers();
@@ -736,6 +763,7 @@ export async function runEngine(opts: RunEngineOptions): Promise<void> {
       unregisterResourceOwner(child.pid);
       opts.signal?.removeEventListener('abort', onAbort);
       clearAbortKillTimer();
+      killProcessGroupLeftovers();
       flushHarnessChanges();
       flushOutputs();
       closeWatchers();

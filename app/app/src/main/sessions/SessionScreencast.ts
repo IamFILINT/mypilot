@@ -30,6 +30,9 @@ interface ActivePreview {
   stopped: boolean;
   framesSent: number;
   lastFrameLogAt: number;
+  lastFailureLogAt: number;
+  consecutiveFailures: number;
+  nextCaptureAt: number;
   parkedByUs: boolean;
 }
 
@@ -175,6 +178,9 @@ export class SessionScreencast {
         stopped: false,
         framesSent: 0,
         lastFrameLogAt: 0,
+        lastFailureLogAt: 0,
+        consecutiveFailures: 0,
+        nextCaptureAt: 0,
         parkedByUs: parking.parkedByUs,
       };
 
@@ -262,6 +268,18 @@ export class SessionScreencast {
       return;
     }
 
+    // No visible consumer for the stream: skip CDP work entirely instead of
+    // capturing (and timing out against) a hidden/minimized window every tick.
+    if (
+      this.window &&
+      !this.window.isDestroyed() &&
+      ((typeof this.window.isVisible === 'function' && !this.window.isVisible()) ||
+        (typeof this.window.isMinimized === 'function' && this.window.isMinimized()))
+    ) {
+      return;
+    }
+    if (preview.nextCaptureAt > Date.now()) return;
+
     preview.inFlight = true;
     try {
       const params: CaptureScreenshotParams = {
@@ -281,6 +299,8 @@ export class SessionScreencast {
       if (typeof result.data !== 'string' || result.data.length === 0) return;
 
       preview.framesSent += 1;
+      preview.consecutiveFailures = 0;
+      preview.nextCaptureAt = 0;
       const now = Date.now();
       if (preview.framesSent === 1 || now - preview.lastFrameLogAt >= 5000) {
         preview.lastFrameLogAt = now;
@@ -296,15 +316,27 @@ export class SessionScreencast {
       }
     } catch (err) {
       const error = (err as Error).message;
-      mainLogger.warn(error.startsWith('capture_timeout_') ? 'SessionScreencast.capture.timeout' : 'SessionScreencast.capture.error', {
-        sessionId,
-        owner: ownerHint(preview.ownerToken),
-        activeOwner: ownerHint(this.previews.get(sessionId)?.ownerToken),
-        attachedByUs: preview.attachedByUs,
-        parkedByUs: preview.parkedByUs,
-        stopped: preview.stopped,
-        error,
-      });
+      const now = Date.now();
+      preview.consecutiveFailures += 1;
+      // First failure retries at the normal interval so a one-off hang
+      // recovers quickly; repeated failures back off up to 30s.
+      if (preview.consecutiveFailures >= 2) {
+        const backoffMs = Math.min(30_000, 1000 * 2 ** Math.min(preview.consecutiveFailures - 1, 5));
+        preview.nextCaptureAt = now + backoffMs;
+      }
+      if (now - preview.lastFailureLogAt >= 10_000) {
+        preview.lastFailureLogAt = now;
+        mainLogger.warn(error.startsWith('capture_timeout_') ? 'SessionScreencast.capture.timeout' : 'SessionScreencast.capture.error', {
+          sessionId,
+          owner: ownerHint(preview.ownerToken),
+          activeOwner: ownerHint(this.previews.get(sessionId)?.ownerToken),
+          attachedByUs: preview.attachedByUs,
+          parkedByUs: preview.parkedByUs,
+          stopped: preview.stopped,
+          consecutiveFailures: preview.consecutiveFailures,
+          error,
+        });
+      }
     } finally {
       preview.inFlight = false;
       if (preview.stopped) this.cleanupPreview(sessionId, preview);
