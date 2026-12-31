@@ -90,7 +90,9 @@ def test_lazy_clients_are_built_only_when_tried(monkeypatch: pytest.MonkeyPatch)
             self.base_url = "http://example.test/v1"
             self.calls = 0
 
-        async def ainvoke(self, messages: Any, output_format: Any = None, **kwargs: Any) -> FakeResult:
+        async def ainvoke(
+            self, messages: Any, output_format: Any = None, **kwargs: Any
+        ) -> FakeResult:
             self.calls += 1
             return FakeResult("ok")
 
@@ -137,13 +139,17 @@ def test_failed_model_is_cooled_down_and_attempts_are_capped() -> None:
 
     # After the cooldown expires the failed models are eligible again.
     now[0] = 61.0
-    combo2 = FallbackChatModel(clients, "mypilot/auto", max_attempts=2, cooldown_s=60, clock=lambda: now[0])
+    combo2 = FallbackChatModel(
+        clients, "mypilot/auto", max_attempts=2, cooldown_s=60, clock=lambda: now[0]
+    )
     with pytest.raises(RuntimeError):
         asyncio.run(combo2.ainvoke([]))
     assert clients[3].calls == 1
 
 
-def test_single_concrete_model_stays_lazy_and_exposes_identity(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_single_concrete_model_stays_lazy_and_exposes_identity(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     import bu_sidecar
 
     built: list[str] = []
@@ -152,7 +158,9 @@ def test_single_concrete_model_stays_lazy_and_exposes_identity(monkeypatch: pyte
         def __init__(self, model: str) -> None:
             self.model = model
 
-        async def ainvoke(self, messages: Any, output_format: Any = None, **kwargs: Any) -> FakeResult:
+        async def ainvoke(
+            self, messages: Any, output_format: Any = None, **kwargs: Any
+        ) -> FakeResult:
             return FakeResult("ok")
 
     def fake_build(model: str, token: str, base_url: str) -> Any:
